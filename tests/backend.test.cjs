@@ -452,6 +452,23 @@ test('usuario puede ser un nombre con espacios y acentos', async () => {
   assert.equal((await call('POST', 'users', { ...a, body: { username: 'a<b>c', password: '1234' } })).status, 400);
 });
 
+test('admin ve qué cuentas están bloqueadas por intentos fallidos y puede desbloquearlas', async () => {
+  await addUser('ana', 'admin'); await addUser('beto', 'broker');
+  rpcLocks['u:beto'] = 600;
+  const a = await loginAs('ana');
+  const beto = a.boot.data.users.find(u => u.username === 'beto');
+  assert.equal(beto.login_locked_s, 600, 'el admin ve el bloqueo');
+  assert.ok(!JSON.stringify(a.boot.data.users).includes('password_hash'));
+  const b2 = await call('POST', `users/${beto.id}/unlock-login`, { ...a, body: {} });
+  assert.equal(b2.status, 200, JSON.stringify(b2.data));
+  assert.ok(lastQueries.some(q => q.name === 'rpc/veo_login_reset'), 'se limpia el bloqueo');
+  assert.ok(db.veo_activity.some(x => /Desbloqueó el acceso de beto/.test(x.detail)));
+  delete rpcLocks['u:beto'];
+  const b = await loginAs('beto');
+  assert.equal((await call('POST', `users/${beto.id}/unlock-login`, { ...b, body: {} })).status, 403, 'un broker no puede');
+  assert.equal(b.boot.data.users[0].login_locked_s, undefined);
+});
+
 test('CSV neutraliza fórmulas de Excel', async () => {
   await addUser('ana', 'admin');
   db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: '=HYPERLINK("http://x")', propietario: '+52 81', active: true });

@@ -45,6 +45,8 @@ const add=async(table,data)=> (await rest(table,{method:'POST',data}))[0];
 const patch=async(table,id,data)=> (await rest(table,{query:{id:`eq.${id}`},method:'PATCH',data}))[0];
 const remove=async(table,id)=> rest(table,{query:{id:`eq.${id}`},method:'DELETE'});
 const safeUser=u=>{const {password_hash,session_version,...safe}=u;return safe};
+// Para el administrador: segundos que le faltan a cada cuenta bloqueada por intentos fallidos de acceso.
+async function withLoginLock(me,rows){if(!isAdm(me))return rows;const waits=await Promise.all(rows.map(x=>rpc('veo_login_check',{p_keys:['u:'+x.username]}).catch(()=>0)));return rows.map((x,i)=>{const w=Number(waits[i])||0;return w>0?{...x,login_locked_s:w}:x})}
 async function hashPassword(password){const salt=crypto.randomBytes(20).toString('hex');const hash=await scrypt(String(password),salt,64);return `scrypt$${salt}$${hash.toString('hex')}`}
 async function checkPassword(password,stored){try{const [method,salt,hex]=stored.split('$');if(method!=='scrypt')return false;const storedBuf=Buffer.from(hex,'hex');const actual=await scrypt(String(password),salt,storedBuf.length);return crypto.timingSafeEqual(storedBuf,actual)}catch(_){return false}}
 const mac=(value)=>crypto.createHmac('sha256',env().secret).update(value).digest('base64url');
@@ -184,7 +186,7 @@ async function handle(req,res){
   const onMap=d=>phaseOf.get(d.predio_id)!=='EN_OPERACION'||['foto','operacion'].includes(d.doc_type);
   const media=mediaByPredio(documents.filter(onMap));
   const docsCount=new Map(),pendingCount=new Map();for(const d of documents)docsCount.set(d.predio_id,(docsCount.get(d.predio_id)||0)+1);for(const r of requests)if(r.status==='pendiente')pendingCount.set(r.predio_id,(pendingCount.get(r.predio_id)||0)+1);
-  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),users:(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
+  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),users:await withLoginLock(me,(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser)),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
  }
  ensure(!me.must_change_password,'Debes cambiar la contraseña temporal antes de continuar.',403);
  if(key==='users'&&method==='POST'){
@@ -192,12 +194,16 @@ async function handle(req,res){
   const username=normUser(b.username),password=String(b.password||''),role=b.role||'broker';ensure(validUsername(username),'El usuario debe tener 3-50 caracteres: letras, números y espacios (ej. Juan Pérez).');ensure(password.length>=4&&password.length<=128,'La contraseña temporal debe tener entre 4 y 128 caracteres (pueden ser sólo números).');ensure(ROLES.has(role),'Rol no válido.');
   const user=await add('veo_users',{username,display_name:cleanText(b.display_name,120)||username,role,active:true,must_change_password:true,password_hash:await hashPassword(password)});await audit(me,null,'credenciales',`Creó cuenta ${user.username}`);return {ok:true,id:user.id};
  }
+ if(parts[0]==='users'&&parts[1]&&parts[2]==='unlock-login'&&method==='POST'){
+  ensure(isAdm(me),'Sólo el administrador gestiona credenciales.',403);const target=await one('veo_users',{id:`eq.${+parts[1]}`});ensure(target,'Usuario inexistente.',404);
+  await rpc('veo_login_reset',{p_key:'u:'+target.username});await audit(me,null,'credenciales',`Desbloqueó el acceso de ${target.username} (intentos fallidos)`);return {ok:true};
+ }
  if(parts[0]==='users'&&parts[1]&&['PATCH','DELETE'].includes(method)){
   ensure(isAdm(me),'Sólo el administrador gestiona credenciales.',403);const target=await one('veo_users',{id:`eq.${+parts[1]}`});ensure(target,'Usuario inexistente.',404);
   if(method==='DELETE'){ensure(target.role==='broker','La baja sólo se aplica a brokers.');ensure(target.id!==me.id,'No puedes darte de baja.');await patch('veo_users',target.id,{active:false,session_version:target.session_version+1});await audit(me,null,'credenciales',`Baja de broker ${target.username}`);const assoc=await list('veo_predios',{select:'id',broker_id:`eq.${target.id}`});return{ok:true,predios_preservados:assoc.length}}
   ensure(ROLES.has(b.role??target.role),'Rol no válido.');const update={display_name:cleanText(b.display_name??target.display_name,120),role:b.role??target.role,active:b.active!==undefined?!!b.active:target.active};
   if(target.id===me.id)ensure(update.active&&ADMIN_ROLES.includes(update.role)&&!b.password,'Utiliza Mi contraseña; no puedes retirar tu propio acceso.');
-  if(b.password){ensure(String(b.password).length>=4&&String(b.password).length<=128,'Contraseña temporal entre 4 y 128 caracteres (pueden ser sólo números).');update.password_hash=await hashPassword(b.password);update.must_change_password=true;update.credential_updated_at=new Date().toISOString()}
+  if(b.password){ensure(String(b.password).length>=4&&String(b.password).length<=128,'Contraseña temporal entre 4 y 128 caracteres (pueden ser sólo números).');update.password_hash=await hashPassword(b.password);await rpc('veo_login_reset',{p_key:'u:'+target.username});update.must_change_password=true;update.credential_updated_at=new Date().toISOString()}
   update.session_version=target.session_version+1;await patch('veo_users',target.id,update);await audit(me,null,'credenciales',`Actualizó cuenta ${target.username}`);
   if(target.id===me.id){const refreshed=await one('veo_users',{id:`eq.${me.id}`});setSession(res,refreshed)}return{ok:true};
  }
