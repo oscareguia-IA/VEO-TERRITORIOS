@@ -584,11 +584,12 @@ test('cámaras: sólo Administrador y DG; flujo token → streamtoken → ezopen
   const calls = []; const prev = global.fetch;
   global.fetch = async (url, opts = {}) => {
     const u = new URL(url);
+    if (u.hostname === 'iusopen.ezvizlife.com') { calls.push({ ezviz: u.pathname + u.search, method: opts.method, headers: opts.headers || {}, body: opts.body }); return { ok: true, status: 200, headers: new Map([['content-type', 'application/json']]), arrayBuffer: async () => new TextEncoder().encode('{"code":"200","data":{"url":"x"}}').buffer }; }
     if (!u.hostname.endsWith('hikcentralconnect.com')) return prev(url, opts);
     calls.push({ path: u.pathname, headers: opts.headers || {}, body: opts.body ? JSON.parse(opts.body) : null });
     const ok = data => ({ ok: true, status: 200, json: async () => ({ errorCode: '0', data }) });
     if (u.pathname.endsWith('/token/get')) return ok({ accessToken: 'AT-1', expireTime: Math.floor(Date.now() / 1000) + 7 * 86400, areaDomain: 'https://ius.hikcentralconnect.com' });
-    if (u.pathname.endsWith('/streamtoken/get')) return ok({ appToken: 'ST-1', streamAreaDomain: 'https://open.ezviz.example', expireTime: Date.now() + 7 * 864e5 });
+    if (u.pathname.endsWith('/streamtoken/get')) return ok({ appToken: 'ST-1', streamAreaDomain: 'https://iusopen.ezvizlife.com', expireTime: Date.now() + 7 * 864e5 });
     if (u.pathname.endsWith('/live/address/get')) return ok({ url: `ezopen://${CODE}@open.ys7.com/GK9770536/4.live` });
     return { ok: false, status: 404, json: async () => ({ errorCode: 'X' }) };
   };
@@ -613,6 +614,15 @@ test('cámaras: sólo Administrador y DG; flujo token → streamtoken → ezopen
     await call('GET', 'camera/abraham-lincoln-poniente', { cookie: d.cookie });
     assert.equal(calls.filter(c => c.path.endsWith('/token/get')).length, 1, 'token en caché');
     assert.equal((await call('GET', 'camera/no-existe', { cookie: d.cookie })).status, 404);
+    // Intermediario REST de EZVIZ (el certificado de su API no lo acepta Chrome).
+    const px = await call('POST', 'ezviz/api/lapp/live/url/ezopen', { cookie: d.cookie, body: { accessToken: 'ST-1', deviceSerial: 'GK9770536' }, extra: { 'content-type': 'application/x-www-form-urlencoded', deviceserial: 'GK9770536', cookie: d.cookie }, qs: { a: '1' } });
+    assert.equal(px.status, 200, JSON.stringify(px.data)); assert.equal(px.data.code, '200');
+    const fwd = calls.find(c => c.ezviz && c.ezviz.startsWith('/api/lapp/live/url/ezopen'));
+    assert.equal(fwd.ezviz, '/api/lapp/live/url/ezopen?a=1'); assert.equal(fwd.body, 'accessToken=ST-1&deviceSerial=GK9770536');
+    assert.equal(fwd.headers.deviceserial, 'GK9770536'); assert.equal(fwd.headers.cookie, undefined, 'nunca se reenvían cookies de VEO');
+    assert.equal((await call('GET', 'ezviz/api/otra/cosa', { cookie: d.cookie })).status, 404, 'sólo rutas lapp/service');
+    assert.equal((await call('GET', 'ezviz/api/lapp/x', { cookie: (await loginAs('sup')).cookie })).status, 403, 'sólo Admin/DG');
+    assert.equal((await call('GET', 'ezviz/api/lapp/x')).status, 401, 'sin sesión no hay intermediario');
     // Errores: se enmascaran llaves y códigos.
     assert.equal(hik.redact(`fallo ${SECRET} ${KEY} ezopen://${CODE}@x code=${CODE}`).includes(SECRET), false);
     assert.ok(!hik.redact(`ezopen://${CODE}@host`).includes(CODE));

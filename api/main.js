@@ -173,6 +173,14 @@ async function handle(req,res){
  if(key==='health'&&method==='GET'){await list('veo_users',{select:'id',limit:1});return {ok:true,service:'veo-territorios',mode:'multiusuario',database:'connected'};}
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
+ // Intermediario REST de EZVIZ para el reproductor de cámaras (va antes del CSRF: lo llama la biblioteca del fabricante,
+ // que no envía nuestro encabezado). Exige sesión de Admin/DG y el origen ya se validó arriba. Nunca se registran las URL (llevan tokens).
+ if(parts[0]==='ezviz'){
+  ensure(isAdm(me)&&!me.must_change_password&&hik.configured(),'Las cámaras en vivo sólo están disponibles para Administración.',403);
+  ensure(['GET','POST'].includes(method),'Método no permitido.',405);
+  const r=await hik.proxyEzviz({path:'/'+parts.slice(1).join('/'),method,query:req.query,headers:req.headers,body:req.body});
+  res.statusCode=r.status;res.setHeader('Content-Type',r.type);res.setHeader('Cache-Control','no-store');res.end(r.body);return;
+ }
  if(method!=='GET')ensure(req.headers['x-csrf-token']===csrf,'Token de seguridad inválido. Recarga la aplicación.',403);
  if(method!=='GET')await writeLimit(me,key,res);
  const b=req.body||{};

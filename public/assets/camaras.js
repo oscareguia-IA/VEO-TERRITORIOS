@@ -46,7 +46,8 @@
     const cid='ezplayer-'+id+'-'+my;box.innerHTML=`<div id="${cid}" class="cam-player"></div>`;
     let playing=false;
     player=new EZ.EZUIKitPlayer({
-     id:cid,url:data.url,accessToken:data.streamToken,env:{domain:data.streamDomain},
+     // env.domain apunta a nuestro intermediario: el certificado de la API de EZVIZ no lo acepta Chrome (ver lib/hikconnect.js).
+     id:cid,url:data.url,accessToken:data.streamToken,env:{domain:location.origin+'/api/ezviz'},
      staticPath:location.origin+'/ezuikit_static', // decodificador servido desde nuestro dominio
      template:'simple',audio:false,scaleMode:2,width:box.clientWidth||640,height:box.clientHeight||360,language:'en',
      loggerOptions:{level:'ERROR'},
