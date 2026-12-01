@@ -41,3 +41,6 @@ Los usuarios se crean desde la app (**Gestión de credenciales**), no por SQL.
   «VEO · Producción (DigitalOcean)» desde el panel de SQLTools; pide la contraseña al conectar.
 - **Prueba de integración** contra una base de pruebas (nunca `defaultdb`):
   `VEO_TEST_DATABASE_URL=postgres://…/veo_pruebas node --test tests/integracion-pg.cjs`
+- **Guardia de conexiones** (`db/migraciones/20261201_guardia_conexiones.sql`): cada minuto, pg_cron cierra las conexiones
+  *inactivas* de VEO (>10 min; o >30 s si el servidor llega a 15 conexiones). Historial: `select * from veo_conn_guard_log order by id desc;`
+  Ejecuciones: `select * from cron.job_run_details order by start_time desc limit 20;`
