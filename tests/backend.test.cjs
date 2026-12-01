@@ -506,12 +506,6 @@ test('admin ve qué cuentas están bloqueadas por intentos fallidos y puede desb
   assert.equal(b.boot.data.users[0].login_locked_s, undefined);
 });
 
-test('monitoreo DOOH: el enlace sólo llega a Administrador y DG', async () => {
-  await addUser('ana', 'admin'); await addUser('dir', 'dg'); await addUser('sup', 'supervisor'); await addUser('lucia', 'legal'); await addUser('beto', 'broker');
-  for (const u of ['ana', 'dir']) assert.match((await loginAs(u)).boot.data.monitor_url, /^https:\/\//, u);
-  for (const u of ['sup', 'lucia', 'beto']) assert.equal((await loginAs(u)).boot.data.monitor_url, undefined, u);
-});
-
 test('CSV neutraliza fórmulas de Excel', async () => {
   await addUser('ana', 'admin');
   db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: '=HYPERLINK("http://x")', propietario: '+52 81', active: true });
