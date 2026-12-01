@@ -15,6 +15,29 @@
   const fecha=v=>{const d=new Date(v);return isNaN(d)?'':d.toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'})};
   const mediaUrl=m=>'/api/documents/'+encodeURIComponent(m.id)+'/content';
 
+  // Visor a pantalla completa dentro de la app: todas las fotos/videos del pin, flechas, deslizar, teclado y ✕ Cerrar.
+  function openLightbox(items,start){
+    if(!items.length)return;let i=Math.max(0,Math.min(items.length-1,start||0));
+    const root=document.createElement('div');root.className='veo-lb';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Fotos del predio');
+    root.innerHTML=`<div class="veo-lb-top"><span class="veo-lb-count"></span><button type="button" class="veo-lb-close" aria-label="Cerrar y volver al mapa">✕ Cerrar</button></div>
+      <div class="veo-lb-stage"></div><p class="veo-lb-cap"></p>
+      ${items.length>1?'<button type="button" class="veo-lb-nav prev" aria-label="Anterior">‹</button><button type="button" class="veo-lb-nav next" aria-label="Siguiente">›</button><div class="veo-lb-dots"></div>':''}`;
+    const stage=root.querySelector('.veo-lb-stage'),cap=root.querySelector('.veo-lb-cap'),count=root.querySelector('.veo-lb-count'),dots=root.querySelector('.veo-lb-dots');
+    const show=n=>{i=(n+items.length)%items.length;const it=items[i];stage.querySelectorAll('video').forEach(v=>v.pause());
+      if(it.kind==='video'){stage.innerHTML=`<video src="${esc(it.full)}" controls playsinline autoplay></video>`}
+      else{stage.innerHTML=`<img alt="${esc(it.alt||'Foto del predio')}" src="${esc(it.thumb||it.full)}">`;const im=stage.querySelector('img');
+        if(it.thumb&&it.thumb!==it.full){stage.classList.add('is-loading');const big=new Image();big.onload=()=>{if(im.isConnected){im.src=it.full;stage.classList.remove('is-loading')}};big.onerror=()=>stage.classList.remove('is-loading');big.src=it.full}}
+      cap.textContent=it.cap||'';count.textContent=items.length>1?`${i+1} / ${items.length}`:'';
+      if(dots)dots.innerHTML=items.map((_,k)=>`<i class="${k===i?'on':''}"></i>`).join('')};
+    const close=()=>{document.removeEventListener('keydown',key,true);stage.querySelectorAll('video').forEach(v=>v.pause());root.remove();document.body.classList.remove('veo-lb-open')};
+    const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}else if(e.key==='ArrowRight'){e.preventDefault();show(i+1)}else if(e.key==='ArrowLeft'){e.preventDefault();show(i-1)}};
+    root.addEventListener('click',e=>{if(e.target.closest('.veo-lb-close'))return close();const nv=e.target.closest('.veo-lb-nav');if(nv)return show(i+(nv.classList.contains('next')?1:-1));if(e.target===root||e.target===stage)close()});
+    let x0=null;stage.addEventListener('touchstart',e=>{x0=e.touches[0].clientX},{passive:true});
+    stage.addEventListener('touchend',e=>{if(x0==null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>45&&items.length>1)show(i+(dx<0?1:-1))},{passive:true});
+    document.addEventListener('keydown',key,true);document.body.append(root);document.body.classList.add('veo-lb-open');show(i);root.querySelector('.veo-lb-close').focus();
+  }
+  window.VEOLightbox=openLightbox;
+
   class VEOGoogleMap{
     constructor(el,{center=[25.6866,-100.3161],zoom=12,markers=[],onMarker}={}){
       const gm=window.google.maps;this.gm=gm;this.el=el;this.onMarker=onMarker;this.userNavigated=false;
@@ -35,6 +58,10 @@
       el.addEventListener('wheel',()=>{this.userNavigated=true},{passive:true});
       // Botones dentro del globo (expediente, flechas del carrusel)
       this._clickHandler=e=>{
+        const ph=e.target.closest?.('.veo-gmap-slide a');
+        if(ph){e.preventDefault();const track=ph.closest('.veo-gmap-track');const figs=[...(track?.querySelectorAll('.veo-gmap-slide')||[])];
+          const items=figs.map(f=>{const a=f.querySelector('a'),v=f.querySelector('video'),img=f.querySelector('img');return v?{kind:'video',full:v.getAttribute('src'),cap:f.querySelector('figcaption')?.textContent||''}:{kind:'img',full:a?.getAttribute('href'),thumb:img?.getAttribute('src'),alt:img?.getAttribute('alt'),cap:f.querySelector('figcaption')?.textContent||''}}).filter(x=>x.full);
+          openLightbox(items,figs.indexOf(ph.closest('.veo-gmap-slide')));return}
         const nav=e.target.closest?.('[data-veo-nav]');
         if(nav){e.preventDefault();const track=nav.closest('.veo-gmap-media')?.querySelector('.veo-gmap-track');if(track){track.scrollBy({left:(nav.dataset.veoNav==='next'?1:-1)*track.clientWidth,behavior:'smooth'});setTimeout(()=>track._veoFit?.(),420)}return}
         const more=e.target.closest?.('[data-veo-more]');
@@ -153,7 +180,7 @@
           const url=esc(mediaUrl(m));
           const body=m.kind==='video'
             ?`<video src="${url}" controls playsinline preload="metadata"></video>`
-            :`<a href="${url}" target="_blank" rel="noopener" title="Ver foto completa"><img src="${url}?size=thumb" alt="${esc(m.name||'Foto del predio')}" loading="lazy" decoding="async"${m.thumb?'':` onload="window.veoThumbBackfill&&window.veoThumbBackfill(${Number(m.id)||0},this)"`} onerror="this.closest('.veo-gmap-slide').classList.add('is-broken')"></a>`;
+            :`<a href="${url}" title="Ver en grande"><img src="${url}?size=thumb" alt="${esc(m.name||'Foto del predio')}" loading="lazy" decoding="async"${m.thumb?'':` onload="window.veoThumbBackfill&&window.veoThumbBackfill(${Number(m.id)||0},this)"`} onerror="this.closest('.veo-gmap-slide').classList.add('is-broken')"></a>`;
           return `<figure class="veo-gmap-slide">${body}<figcaption>${m.kind==='video'?'🎬 ':'📷 '}${esc(m.by||'Sin autor')} · ${esc(fecha(m.at))}</figcaption></figure>`;
         }).join('');
         const nav=media.length>1?`<button type="button" class="veo-gmap-nav prev" data-veo-nav="prev" aria-label="Anterior">‹</button><button type="button" class="veo-gmap-nav next" data-veo-nav="next" aria-label="Siguiente">›</button><span class="veo-gmap-count">1 / ${media.length}</span>`:'';

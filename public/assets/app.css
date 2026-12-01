@@ -1410,3 +1410,19 @@ button,select,[role="button"]{-webkit-tap-highlight-color:transparent}
 .veo-gmap-notes p{margin:0;font-size:12.5px;line-height:1.45;color:#1d2b40;white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .veo-gmap-notes.is-open p{display:block;-webkit-line-clamp:unset;max-height:180px;overflow-y:auto}
 .veo-gmap-more{margin-top:4px;padding:0;border:0;background:none;color:#c2185b;font-family:inherit;font-size:12px;font-weight:700;line-height:1.3;cursor:pointer}
+
+/* Visor de fotos a pantalla completa (mapa de oportunidades) */
+body.veo-lb-open{overflow:hidden}
+.veo-lb{position:fixed;inset:0;z-index:2000;background:#050a14;display:flex;flex-direction:column;align-items:center;justify-content:center;animation:fade-soft .15s ease}
+.veo-lb-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:max(12px,env(safe-area-inset-top)) 16px 12px;z-index:2}
+.veo-lb-count{font-size:14px;font-weight:800;color:#dbe8f2;letter-spacing:.5px}
+.veo-lb-close{border:0;border-radius:999px;padding:11px 18px;background:#fa3b74;color:#fff;font-family:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 6px 20px #0008}
+.veo-lb-stage{flex:1;width:100%;display:flex;align-items:center;justify-content:center;padding:64px 64px 8px;min-height:0;touch-action:pan-y}
+.veo-lb-stage img,.veo-lb-stage video{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;box-shadow:0 20px 60px #000a;background:#0b1626}
+.veo-lb-stage.is-loading img{filter:blur(1px) brightness(.92)}
+.veo-lb-cap{margin:0;padding:8px 16px 6px;font-size:13px;color:#bcd3e3;text-align:center}
+.veo-lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:52px;height:52px;border-radius:50%;border:1px solid #ffffff33;background:#ffffff1f;color:#fff;font-size:32px;line-height:1;cursor:pointer;display:grid;place-items:center;backdrop-filter:blur(6px)}
+.veo-lb-nav:hover{background:#ffffff38}.veo-lb-nav.prev{left:14px}.veo-lb-nav.next{right:14px}
+.veo-lb-dots{display:flex;gap:6px;padding:4px 0 max(16px,env(safe-area-inset-bottom))}
+.veo-lb-dots i{width:7px;height:7px;border-radius:50%;background:#ffffff44}.veo-lb-dots i.on{background:#fa3b74;width:18px;border-radius:4px}
+@media (max-width:640px){.veo-lb-stage{padding:60px 6px 4px}.veo-lb-nav{width:42px;height:42px;font-size:26px;top:auto;bottom:max(46px,calc(env(safe-area-inset-bottom) + 34px));transform:none}.veo-lb-nav.prev{left:10px}.veo-lb-nav.next{right:10px}}
