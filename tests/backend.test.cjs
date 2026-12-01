@@ -551,3 +551,32 @@ test('límite de escrituras responde 429 con Retry-After', async () => {
   const ws = lastQueries.filter(q => q.name === 'rpc/veo_login_fail');
   assert.ok(ws.length > 0);
 });
+
+// ── Traductor a SQL para PostgreSQL directo (DigitalOcean) ──────────────
+test('pgrest: traduce consultas a SQL parametrizado sin concatenar valores', () => {
+  const { build } = require('../lib/pgrest.js');
+  let q = build('veo_predios', { query: { select: '*', active: 'eq.true', broker_id: 'eq.7', order: 'updated_at.desc', limit: 3000 } });
+  assert.equal(q.text, 'select * from "veo_predios" where "active" = $1 and "broker_id" = $2 order by "updated_at" desc limit 3000');
+  assert.deepEqual(q.values, ['true', '7']);
+  q = build('veo_users', { query: { username: "eq.x' or 1=1 --" } });
+  assert.deepEqual(q.values, ["x' or 1=1 --"]); assert.ok(!q.text.includes('1=1'), 'el valor nunca entra al SQL');
+  q = build('veo_users', { method: 'POST', data: { username: 'a', role: 'broker' } });
+  assert.equal(q.text, 'insert into "veo_users" ("username", "role") values ($1, $2) returning *');
+  q = build('veo_users', { method: 'PATCH', query: { id: 'eq.3' }, data: { active: false } });
+  assert.equal(q.text, 'update "veo_users" set "active" = $1 where "id" = $2 returning *');
+  q = build('rpc/veo_login_fail', { method: 'POST', data: { p_key: 'u:x', p_max: 5, p_window_s: 900, p_lock_s: 900 } });
+  assert.equal(q.mode, 'scalar'); assert.match(q.text, /^select "veo_login_fail"\("p_key" => \$1/);
+  assert.throws(() => build('pg_shadow', {}), /no permitida/);
+  assert.throws(() => build('veo_users', { query: { 'id;drop table x': 'eq.1' } }), /inválido/);
+  assert.throws(() => build('veo_users', { query: { order: 'id;drop' } }), /inválido/);
+  assert.throws(() => build('veo_users', { method: 'DELETE', query: {} }), /sin filtro/);
+  assert.throws(() => build('veo_users', { method: 'PATCH', query: {}, data: { active: false } }), /sin filtro/);
+  assert.throws(() => build('rpc/pg_sleep', { method: 'POST', data: {} }), /no permitida/);
+});
+test('pgrest: sin DATABASE_URL se sigue usando Supabase', () => {
+  const { enabled } = require('../lib/pgrest.js');
+  const prev = process.env.DATABASE_URL; delete process.env.DATABASE_URL; assert.equal(enabled(), false);
+  process.env.DATABASE_URL = 'postgres://u:p@h:1/db'; assert.equal(enabled(), true);
+  process.env.VEO_DB_PROVIDER = 'supabase'; assert.equal(enabled(), false);
+  delete process.env.VEO_DB_PROVIDER; if (prev === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = prev;
+});

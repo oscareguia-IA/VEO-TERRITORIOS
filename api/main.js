@@ -1,5 +1,6 @@
 /* VEO Territorios · API multiusuario en Vercel (Node.js nativo, sin paquetes).
- * Almacén: Supabase PostgreSQL + Storage. La SERVICE ROLE KEY sólo vive en Vercel.
+ * Almacén: PostgreSQL en DigitalOcean (DATABASE_URL, vía lib/pgrest.js) + Supabase Storage para los archivos.
+ * Sin DATABASE_URL vuelve a usar la base de Supabase. Las llaves sólo viven en Vercel.
  * Sesiones: cookies HTTPOnly firmadas, revocadas en la siguiente petición si se cambia contraseña o se desactiva la cuenta.
  */
 'use strict';
@@ -31,7 +32,13 @@ const env=()=>{
 // Las claves sb_secret_* no son JWT; pasan sólo por el encabezado apikey.
 const apiHeaders=()=>{const {key}=env();const headers={'apikey':key,'Accept':'application/json'};if(!key.startsWith('sb_secret_'))headers['Authorization']=`Bearer ${key}`;return headers;};
 function qs(obj){const u=new URLSearchParams();for(const [k,v] of Object.entries(obj||{}))if(v!==null&&v!==undefined)u.set(k,String(v));return u.toString().replace(/\+/g,'%20')}
+const pgrest=require('../lib/pgrest.js');
 async function rest(table,{query={},method='GET',data,returning=true}={}){
+ // Base de datos principal: PostgreSQL en DigitalOcean (DATABASE_URL). Sin esa variable se usa Supabase como antes.
+ if(pgrest.enabled()){
+  try{return await pgrest.query(table,{query,method,data})}
+  catch(e){console.error('DB pg',e.code||'',table,String(e.message||'').slice(0,160));if(e.code==='23505')throw codeError(409,'Registro duplicado.');throw codeError(502,'No fue posible completar la operación en la base de datos.')}
+ }
  const {url}=env(),suffix=qs(query),endpoint=`${url}/rest/v1/${table}${suffix?'?'+suffix:''}`;
  const h={...apiHeaders()};if(method!=='GET'){h['Content-Type']='application/json';h['Prefer']=returning?'return=representation':'return=minimal';}
  const r=await fetch(endpoint,{method,headers:h,body:data===undefined?undefined:JSON.stringify(data),signal:AbortSignal.timeout(20000)});

@@ -1,0 +1,19 @@
+{
+  // Conexión a la base de datos de producción (PostgreSQL en DigitalOcean) desde VS Code con SQLTools.
+  // La contraseña NO se guarda aquí: SQLTools la pide al conectar (está en Vercel → DATABASE_URL).
+  "sqltools.connections": [
+    {
+      "name": "VEO · Producción (DigitalOcean)",
+      "driver": "PostgreSQL",
+      "server": "postgresql-do-user-12244009-0.l.db.ondigitalocean.com",
+      "port": 25060,
+      "database": "defaultdb",
+      "username": "doadmin",
+      "askForPassword": true,
+      "connectionTimeout": 15,
+      "previewLimit": 200,
+      "pgOptions": { "ssl": { "rejectUnauthorized": false } }
+    }
+  ],
+  "sqltools.useNodeRuntime": true
+}

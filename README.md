@@ -27,3 +27,17 @@ Ver `.env.example`:
 
 Las migraciones en `supabase/migrations/` se ejecutan en orden en el SQL Editor de Supabase.
 Los usuarios se crean desde la app (**Gestión de credenciales**), no por SQL.
+
+
+## Base de datos (PostgreSQL en DigitalOcean) · desde 2026-12-01
+
+- **Datos**: PostgreSQL 18 en DigitalOcean, base `defaultdb`. La app se conecta con la variable `DATABASE_URL` en Vercel
+  (sólo existe ahí; nunca en el código). El acceso va por `lib/pgrest.js`, que traduce las consultas de `api/main.js` a SQL parametrizado,
+  con TLS verificado contra la CA del proyecto de DigitalOcean.
+- **Archivos** (fotos, PDF, videos): siguen en Supabase Storage (bucket `veo-documentos`) hasta mudarlos a DigitalOcean Spaces.
+- **Esquema**: `db/esquema_digitalocean.sql` (idempotente). Cambios futuros: archivos nuevos en `db/migraciones/`, sólo aditivos.
+- **Volver a Supabase** en una emergencia: en Vercel poner `VEO_DB_PROVIDER=supabase` y redeploy (los datos nuevos de DigitalOcean habría que copiarlos de regreso).
+- **VS Code**: abrir esta carpeta, instalar las extensiones recomendadas (SQLTools + driver PostgreSQL) y conectar a
+  «VEO · Producción (DigitalOcean)» desde el panel de SQLTools; pide la contraseña al conectar.
+- **Prueba de integración** contra una base de pruebas (nunca `defaultdb`):
+  `VEO_TEST_DATABASE_URL=postgres://…/veo_pruebas node --test tests/integracion-pg.cjs`
