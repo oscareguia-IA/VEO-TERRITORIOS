@@ -1454,6 +1454,7 @@ body.veo-lb-open{overflow:hidden}
 .cam-overlay[hidden]{display:none}
 .cam-overlay.is-error{background:#170d16}
 .cam-err{color:#ff9bb0;max-width:420px;line-height:1.5}
+.cam-det{display:block;margin-top:6px;color:#8ca7bd;font-size:11px}
 .cam-spin{width:26px;height:26px;border-radius:50%;border:3px solid #2b4d6e;border-top-color:var(--cyan);animation:cam-rot .9s linear infinite}
 @keyframes cam-rot{to{transform:rotate(360deg)}}
 .cam-bar{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:linear-gradient(0deg,#000c,#0000);pointer-events:none}

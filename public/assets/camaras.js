@@ -49,10 +49,15 @@
      // env.domain apunta a nuestro intermediario: el certificado de la API de EZVIZ no lo acepta Chrome (ver lib/hikconnect.js).
      id:cid,url:data.url,accessToken:data.streamToken,env:{domain:location.origin+'/api/ezviz'},
      staticPath:location.origin+'/ezuikit_static', // decodificador servido desde nuestro dominio
+     // Decodificador V1 (software, WASM): el V3 con aceleración de hardware (WebCodecs) falla con el video cifrado de las NVR en Chrome.
+     decoderType:'v1',
      template:'simple',audio:false,scaleMode:2,width:box.clientWidth||640,height:box.clientHeight||360,language:'en',
      loggerOptions:{level:'ERROR'},
      handleSuccess:()=>{if(!alive())return;playing=true;setState('playing');show('')},
-     handleError:info=>{if(!alive())return;const bad=info&&info.type==='handleRunTimeInfoError'&&Number(info.retcode)===5;fail(bad?'Código de verificación de la NVR incorrecto.':'Se perdió la señal de la cámara.')}
+     handleError:info=>{if(!alive())return;const bad=info&&info.type==='handleRunTimeInfoError'&&Number(info.retcode)===5;
+      const det=info?[info.retcode!=null?'código '+info.retcode:'',info.msg||info.message||info.type||''].filter(Boolean).join(' · ').replace(/[<>&"]/g,'').slice(0,140):'';
+      try{console.warn('VEO cámara',id,det)}catch(_){}
+      fail((bad?'Código de verificación de la NVR incorrecto.':'Se perdió la señal de la cámara.')+(det?`<small class="cam-det">${det}</small>`:''))}
     });
     if(window.ResizeObserver){ro=new ResizeObserver(()=>{try{player&&player.resize&&player.resize(box.clientWidth,box.clientHeight)}catch(_){}});ro.observe(box)}
     timers.push(setTimeout(()=>{if(alive()&&!playing)fail(`Sin video después de ${CONNECT_TIMEOUT_MS/1000} s.`)},CONNECT_TIMEOUT_MS));
