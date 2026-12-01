@@ -106,7 +106,8 @@ const isDisplayPhoto=d=>d.doc_type==='foto'&&DISPLAY_EXT.test(String(d.original_
 const VIDEO_EXT=/\.(mp4|mov|m4v|webm)$/i;
 const HEIC_EXT=/\.(heic|heif)$/i,MAP_MEDIA_MAX=10;
 const mediaKind=d=>{const n=String(d.original_filename||d.storage_path||'');if(VIDEO_EXT.test(n))return 'video';if(['foto','satelital','dron','operacion'].includes(d.doc_type)&&(DISPLAY_EXT.test(n)||HEIC_EXT.test(n)))return 'img';return null};
-const mediaItem=d=>({id:d.id,kind:mediaKind(d),by:d.uploaded_by_name||'',at:d.taken_at||d.created_at,name:d.original_filename||''});
+const mediaItem=d=>({id:d.id,kind:mediaKind(d),by:d.uploaded_by_name||'',at:d.taken_at||d.created_at,name:d.original_filename||'',thumb:!!d.thumb_path});
+const THUMB_MAX=900*1024;const thumbPathFor=d=>`thumbs/${d.predio_id}/${d.id}.jpg`;
 function mediaByPredio(documents){const m={};for(const d of documents){if(!mediaKind(d))continue;(m[d.predio_id]=m[d.predio_id]||[]).push(d)}const heic=d=>HEIC_EXT.test(String(d.original_filename||d.storage_path||''))?1:0;for(const k in m)m[k]=m[k].sort((a,b)=>heic(a)-heic(b)||b.id-a.id).slice(0,MAP_MEDIA_MAX).map(mediaItem);return m}
 function docGeo(b){
  // La ubicación de la foto es opcional: si la foto trae GPS (EXIF) se valida y se guarda.
@@ -179,7 +180,7 @@ async function handle(req,res){
   if(me.must_change_password)return result;
   // Brokers: la base filtra sus predios; canSee() se mantiene como segunda barrera.
   const predioQuery={active:'eq.true',order:'updated_at.desc',limit:3000};if(me.role==='broker')predioQuery.broker_id=`eq.${+me.id}`;
-  const docCols='id,predio_id,doc_type,storage_path,original_filename,uploaded_by_name,created_at,geo_lat,geo_lng,geo_source,taken_at';
+  const docCols='id,predio_id,doc_type,storage_path,original_filename,uploaded_by_name,created_at,geo_lat,geo_lng,geo_source,taken_at,thumb_path';
   const [users,ps,documents,requests,activity]=await Promise.all([list('veo_users',{order:'id.asc'}),list('veo_predios',predioQuery),list('veo_documents',{select:docCols,limit:10000}),list('veo_requests',{order:'created_at.desc',limit:1000}),list('veo_activity',{order:'created_at.desc',limit:50})]);
   const visible=ps.filter(p=>p.active&&canSee(me,p));const ids=new Set(visible.map(p=>p.id));const names=Object.fromEntries(users.map(x=>[x.id,x.display_name]));
   // Mapa de oportunidades: en EN OPERACIÓN sólo se muestran 'Fotografía del predio' y 'Fotos / videos en operación'.
@@ -286,7 +287,7 @@ async function handle(req,res){
    const exists=await list('veo_documents',{storage_path:`eq.${b.storage_path}`,limit:1});ensure(!exists.length,'Archivo previamente registrado.');
    const info=await storage('GET',`object/info/veo-documentos/${encodedPath(b.storage_path)}`);const size=Number(info?.metadata?.size||info?.size||0);ensure(size>0&&size<=MAX_FILE,'No se localizó el archivo cargado o supera el límite.');
    const prior=await list('veo_documents',{predio_id:`eq.${pid}`,select:'doc_type,original_filename'});
-   await add('veo_documents',{predio_id:pid,doc_type:b.doc_type,storage_path:b.storage_path,original_filename:standardName(b.doc_type,b.original_filename,prior),source_filename:cleanText(b.original_filename,180),size_bytes:size,uploaded_by_name:me.display_name,...geo});await audit(me,pid,'documento',`Adjuntó ${b.doc_type}`);return{ok:true};
+   await add('veo_documents',{predio_id:pid,doc_type:b.doc_type,storage_path:b.storage_path,original_filename:standardName(b.doc_type,b.original_filename,prior),source_filename:cleanText(b.original_filename,180),size_bytes:size,uploaded_by_name:me.display_name,...geo});await audit(me,pid,'documento',`Adjuntó ${b.doc_type}`);const saved=await one('veo_documents',{storage_path:`eq.${b.storage_path}`});return{ok:true,id:saved?.id||null};
   }
  }
  if(parts[0]==='requests'&&parts[2]==='resolve'&&method==='POST'){
@@ -301,7 +302,16 @@ async function handle(req,res){
  if(parts[0]==='documents'&&parts[1]){
   const d=await one('veo_documents',{id:`eq.${+parts[1]}`});ensure(d,'Documento no encontrado.',404);const p=await predioFor(me,d.predio_id);
   if(parts[2]==='content'&&method==='GET'){
-   const result=await storage('POST',`object/sign/veo-documentos/${encodedPath(d.storage_path)}`,{expiresIn:900});res.statusCode=302;res.setHeader('Location',signedLink(result,d.storage_path,'sign'));res.end();return null;
+   // ?size=thumb → miniatura ligera si existe (mapa). La redirección se guarda 10 min para que el navegador reutilice la imagen.
+   const path=req.query?.size==='thumb'&&d.thumb_path?d.thumb_path:d.storage_path;
+   const result=await storage('POST',`object/sign/veo-documentos/${encodedPath(path)}`,{expiresIn:900});res.statusCode=302;res.setHeader('Cache-Control','private, max-age=600');res.setHeader('Location',signedLink(result,path,'sign'));res.end();return null;
+  }
+  // Miniatura: la genera el navegador (≤900 KB JPG) al subir la foto o la primera vez que alguien la ve en el mapa.
+  if(parts[2]==='thumb'&&method==='POST'&&['sign','complete'].includes(parts[3])){
+   ensure(mediaKind(d)==='img','Sólo las fotos llevan miniatura.');if(d.thumb_path)return {ok:true,exists:true};const path=thumbPathFor(d);
+   if(parts[3]==='sign'){const result=await storage('POST',`object/upload/sign/veo-documentos/${encodedPath(path)}`,{});return {url:signedLink(result,path,'upload/sign'),thumb_path:path}}
+   const info=await storage('GET',`object/info/veo-documentos/${encodedPath(path)}`);const size=Number(info?.metadata?.size||info?.size||0);ensure(size>0&&size<=THUMB_MAX,'Miniatura no válida.');
+   await patch('veo_documents',d.id,{thumb_path:path});return {ok:true};
   }
   if(parts.length===2&&method==='DELETE'){ensure(canEdit(me,p),'Sin permiso para eliminar documentos.',403);ensureUnlocked(req,me,p);await remove('veo_documents',d.id);try{await storage('DELETE',`object/veo-documentos/${encodedPath(d.storage_path)}`)}catch(_){console.warn('Pendiente de limpieza',d.id)}await audit(me,p.id,'documento','Eliminó documento');return{ok:true}}
  }

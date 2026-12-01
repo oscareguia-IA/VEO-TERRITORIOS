@@ -151,7 +151,7 @@
           const url=esc(mediaUrl(m));
           const body=m.kind==='video'
             ?`<video src="${url}" controls playsinline preload="metadata"></video>`
-            :`<a href="${url}" target="_blank" rel="noopener" title="Ver foto completa"><img src="${url}" alt="${esc(m.name||'Foto del predio')}" loading="lazy" onerror="this.closest('.veo-gmap-slide').classList.add('is-broken')"></a>`;
+            :`<a href="${url}" target="_blank" rel="noopener" title="Ver foto completa"><img src="${url}?size=thumb" alt="${esc(m.name||'Foto del predio')}" loading="lazy" decoding="async"${m.thumb?'':` onload="window.veoThumbBackfill&&window.veoThumbBackfill(${Number(m.id)||0},this)"`} onerror="this.closest('.veo-gmap-slide').classList.add('is-broken')"></a>`;
           return `<figure class="veo-gmap-slide">${body}<figcaption>${m.kind==='video'?'🎬 ':'📷 '}${esc(m.by||'Sin autor')} · ${esc(fecha(m.at))}</figcaption></figure>`;
         }).join('');
         const nav=media.length>1?`<button type="button" class="veo-gmap-nav prev" data-veo-nav="prev" aria-label="Anterior">‹</button><button type="button" class="veo-gmap-nav next" data-veo-nav="next" aria-label="Siguiente">›</button><span class="veo-gmap-count">1 / ${media.length}</span>`:'';

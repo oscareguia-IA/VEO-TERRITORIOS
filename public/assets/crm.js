@@ -713,6 +713,16 @@ async function heicToJpeg(file){if(!/\.(heic|heif)$/i.test(file.name||'')&&!/ima
  try{let src;try{src=await createImageBitmap(file)}catch(_){src=await new Promise((ok,ko)=>{const im=new Image(),u=URL.createObjectURL(file);im.onload=()=>{URL.revokeObjectURL(u);ok(im)};im.onerror=()=>{URL.revokeObjectURL(u);ko(Error('heic'))};im.src=u})}
   const w=src.width||src.naturalWidth,h=src.height||src.naturalHeight;if(!w||!h)return file;const k=Math.min(1,2560/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(src,0,0,c.width,c.height);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));return blob?new File([blob],file.name.replace(/\.(heic|heif)$/i,'')+'.jpg',{type:'image/jpeg',lastModified:file.lastModified}):file}catch(_){return file}}
+// Miniaturas para el mapa: JPG ≤1024 px generado en el navegador. Si algo falla, no pasa nada (se usa el original).
+async function makeThumb(docId,blob){try{let src;try{src=await createImageBitmap(blob)}catch(_){src=await new Promise((ok,ko)=>{const im=new Image(),u=URL.createObjectURL(blob);im.onload=()=>{URL.revokeObjectURL(u);ok(im)};im.onerror=()=>{URL.revokeObjectURL(u);ko(Error('img'))};im.src=u})}
+ const w=src.width||src.naturalWidth,h=src.height||src.naturalHeight;if(!w||!h)return false;const k=Math.min(1,1024/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(src,0,0,c.width,c.height);
+ const jpg=await new Promise(r=>c.toBlob(r,'image/jpeg',.78));if(!jpg||jpg.size>880*1024)return false;
+ const s=await api(`/api/documents/${docId}/thumb/sign`,{method:'POST',body:'{}'});if(s.exists)return true;
+ const up=await fetch(s.url,{method:'PUT',headers:{'Content-Type':'image/jpeg'},body:jpg});if(!up.ok)return false;
+ await api(`/api/documents/${docId}/thumb/complete`,{method:'POST',body:'{}'});return true}catch(_){return false}}
+const thumbTried=new Set();
+// Fotos subidas antes de las miniaturas: la primera vez que alguien las ve en el mapa se genera su miniatura.
+window.veoThumbBackfill=(docId,img)=>{if(!docId||thumbTried.has(docId)||!img?.currentSrc)return;thumbTried.add(docId);setTimeout(()=>{fetch(img.currentSrc,{credentials:'same-origin'}).then(r=>r.ok?r.blob():null).then(b=>b&&makeThumb(docId,b)).catch(()=>{})},400)};
 // Selector de archivo propio (etiqueta + input oculto): abre el diálogo en Safari y Chrome, admite arrastrar y muestra lo elegido.
 function fileDropShow(input){const box=input.closest('[data-file-drop]');if(!box)return;const f=input.files&&input.files[0],t=box.querySelector('.file-drop-text');box.classList.toggle('has-file',!!f);
  t.innerHTML=f?`<b>${E(f.name)}</b><small>${(f.size/1024/1024).toFixed(2)} MB · toca para cambiar el archivo</small>`:'<b>Seleccionar archivo</b><small>o arrástralo aquí · fotos, videos o PDF · máx. 45 MB</small>'}
@@ -882,7 +892,8 @@ async function forms(form){const cmd=form.dataset.form;let d=fields(form);const 
   const signed=await api(`/api/predios/${pid}/documents/sign`,{method:'POST',body:JSON.stringify({doc_type:d.doc_type,original_filename:file.name,size_bytes:file.size})});
   const uploaded=await fetch(signed.url,{method:'PUT',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
   if(!uploaded.ok)throw Error('No se pudo cargar el archivo al almacenamiento seguro ('+uploaded.status+').');
-  await api(`/api/predios/${pid}/documents/complete`,{method:'POST',body:JSON.stringify({doc_type:d.doc_type,original_filename:file.name,storage_path:signed.storage_path,...(geo||{})})});
+  const done=await api(`/api/predios/${pid}/documents/complete`,{method:'POST',body:JSON.stringify({doc_type:d.doc_type,original_filename:file.name,storage_path:signed.storage_path,...(geo||{})})});
+  if(done?.id&&/^image\//.test(file.type||'')&&/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name||''))await makeThumb(done.id,file);
   await refresh(true);toast(geo?(geo.geo_source==='exif'?'Foto adjuntada con la ubicación GPS de la cámara.':'Foto adjuntada con la ubicación del dispositivo.'):'Documento adjuntado y disponible para el equipo.');return;
  }
 }

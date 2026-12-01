@@ -20,7 +20,7 @@ const corr=id=>(window.VEO_DEMO_CORRIDORS||[]).find(c=>+c.id===+id)||{};
 const corrName=id=>corr(id).name||('Corredor '+id);
 const fecha=d=>new Date(d).toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'});
 const priority=s=>s>=80?['Alta','#1fa971']:s>=60?['Media','#ec8a1f']:['Baja','#e33a6f'];
-const imgUrl=id=>'/api/documents/'+encodeURIComponent(id)+'/content';
+const imgUrl=id=>'/api/documents/'+encodeURIComponent(id)+'/content?size=thumb'; // miniatura si existe (más rápido); si no, el original
 const pendientes=p=>(p.phase==='EN_OPERACION'?[]:(p.next_requirements||[]).filter(x=>!x.done));
 const nextStep=p=>{if(p.phase==='EN_OPERACION')return 'Sitio en operación';const pend=pendientes(p);if(!pend.length)return 'Listo para avanzar a '+PH_NAME[pIdx(p)+1];return pend[0].label};
 let trazos=null;

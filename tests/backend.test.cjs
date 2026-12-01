@@ -52,12 +52,12 @@ global.fetch = async (url, opts = {}) => {
 };
 
 // ── Petición/respuesta falsas ───────────────────────────────────
-async function call(method, route, { body, cookie, csrf, origin, extra } = {}) {
+async function call(method, route, { body, cookie, csrf, origin, extra, qs } = {}) {
   const headers = { host: 'veocrm.vercel.app', ...(extra || {}) };
   if (cookie) headers.cookie = cookie;
   if (csrf) headers['x-csrf-token'] = csrf;
   if (origin !== undefined) headers.origin = origin; else if (method !== 'GET') headers.origin = 'https://veocrm.vercel.app';
-  const req = { method, headers, query: { route }, body };
+  const req = { method, headers, query: { route, ...(qs || {}) }, body };
   const res = { statusCode: 200, headers: {}, writableEnded: false, chunks: '',
     setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(x) { this.chunks += x || ''; this.writableEnded = true; } };
   await api(req, res);
@@ -390,6 +390,28 @@ test('fase 2 → 3 exige el recibo de pago del predial', async () => {
   det = await call('GET', 'predios/1', { cookie: b.cookie });
   assert.ok(det.data.next_requirements.every(x => x.done));
   assert.equal((await call('POST', 'predios/1/request', { ...b, body: {} })).status, 200);
+});
+
+test('miniaturas: se registran por foto y el mapa las usa; el original no cambia', async () => {
+  const beto = await addUser('beto', 'broker'); const caro = await addUser('caro', 'broker');
+  db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: 'Foto', broker_id: beto.id, created_by: beto.id, active: true, phase: 'EN_OPERACION', corridor_id: 1 });
+  db.veo_documents.push({ id: 1, predio_id: 1, doc_type: 'foto', storage_path: '1/a-foto.jpg', original_filename: 'foto_predio_1.jpg' },
+                        { id: 2, predio_id: 1, doc_type: 'contrato', storage_path: '1/b-contrato.pdf', original_filename: 'contrato_1.pdf' });
+  const b = await loginAs('beto');
+  assert.equal(b.boot.data.predios[0].media[0].thumb, false);
+  const s1 = await call('POST', 'documents/1/thumb/sign', { ...b, body: {} });
+  assert.equal(s1.status, 200, 'se permite aunque el predio esté bloqueado en operación: es sólo una miniatura');
+  assert.equal(s1.data.thumb_path, 'thumbs/1/1.jpg');
+  assert.equal((await call('POST', 'documents/1/thumb/complete', { ...b, body: {} })).status, 200);
+  assert.equal(db.veo_documents[0].thumb_path, 'thumbs/1/1.jpg'); assert.equal(db.veo_documents[0].storage_path, '1/a-foto.jpg');
+  assert.equal((await call('POST', 'documents/2/thumb/sign', { ...b, body: {} })).status, 400, 'un PDF no lleva miniatura');
+  const c = await loginAs('caro');
+  assert.equal((await call('POST', 'documents/1/thumb/sign', { ...c, body: {} })).status, 404, 'otro broker no ve el predio');
+  const thumb = await call('GET', 'documents/1/content', { cookie: b.cookie, qs: { size: 'thumb' } });
+  assert.equal(thumb.status, 302); assert.match(thumb.headers.location, /thumbs\/1\/1\.jpg/); assert.match(thumb.headers['cache-control'], /max-age=600/);
+  const full = await call('GET', 'documents/1/content', { cookie: b.cookie });
+  assert.match(full.headers.location, /1\/a-foto\.jpg/);
+  assert.equal((await loginAs('beto')).boot.data.predios[0].media[0].thumb, true);
 });
 
 test('mapa: el pin muestra hasta 10 fotos, incluidas las HEIC de iPhone (al final)', async () => {
