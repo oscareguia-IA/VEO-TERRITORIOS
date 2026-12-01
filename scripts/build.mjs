@@ -27,4 +27,12 @@ for await (const file of walk(OUT)) {
   await writeFile(file, out.code);
   before += code.length; after += out.code.length;
 }
+// Reproductor de cámaras Hikvision (EZUIKit): biblioteca + decodificador WASM/workers servidos desde nuestro dominio.
+// Se copian después de minificar para no tocar los archivos del fabricante.
+{
+  const ez = join('node_modules', 'ezuikit-js');
+  await cp(join(ez, 'ezuikit.js'), join(OUT, 'assets', 'vendor', 'ezuikit.js'));
+  await cp(join(ez, 'ezuikit_static'), join(OUT, 'ezuikit_static'), { recursive: true });
+  console.log('EZUIKit copiado a dist/assets/vendor y dist/ezuikit_static');
+}
 console.log(`Minificado: ${(before / 1024).toFixed(0)} KB → ${(after / 1024).toFixed(0)} KB`);

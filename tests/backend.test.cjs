@@ -574,3 +574,55 @@ test('pgrest: sin DATABASE_URL se sigue usando Supabase', () => {
   process.env.VEO_DB_PROVIDER = 'supabase'; assert.equal(enabled(), false);
   delete process.env.VEO_DB_PROVIDER; if (prev === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = prev;
 });
+
+// ── Cámaras Hikvision en vivo ─────────────────────────────────────
+test('cámaras: sólo Administrador y DG; flujo token → streamtoken → ezopen sin filtrar llaves', async () => {
+  resetDb();
+  const hik = require('../lib/hikconnect.js'); hik._reset();
+  const KEY = 'APPKEY-prueba-123', SECRET = 'SECRETO-prueba-456', CODE = 'cOdE77';
+  Object.assign(process.env, { HIKCONNECT_APP_KEY: KEY, HIKCONNECT_APP_SECRET: SECRET, HIKCONNECT_DEVICE_CODES: `GK9770536:${CODE},GK9770568:otro9` });
+  const calls = []; const prev = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    if (!u.hostname.endsWith('hikcentralconnect.com')) return prev(url, opts);
+    calls.push({ path: u.pathname, headers: opts.headers || {}, body: opts.body ? JSON.parse(opts.body) : null });
+    const ok = data => ({ ok: true, status: 200, json: async () => ({ errorCode: '0', data }) });
+    if (u.pathname.endsWith('/token/get')) return ok({ accessToken: 'AT-1', expireTime: Math.floor(Date.now() / 1000) + 7 * 86400, areaDomain: 'https://ius.hikcentralconnect.com' });
+    if (u.pathname.endsWith('/streamtoken/get')) return ok({ appToken: 'ST-1', streamAreaDomain: 'https://open.ezviz.example', expireTime: Date.now() + 7 * 864e5 });
+    if (u.pathname.endsWith('/live/address/get')) return ok({ url: `ezopen://${CODE}@open.ys7.com/GK9770536/4.live` });
+    return { ok: false, status: 404, json: async () => ({ errorCode: 'X' }) };
+  };
+  try {
+    await addUser('ana', 'admin'); await addUser('dir', 'dg'); await addUser('sup', 'supervisor'); await addUser('beto', 'broker');
+    const a = await loginAs('ana');
+    assert.equal(a.boot.data.cameras.length, 4);
+    assert.ok(!JSON.stringify(a.boot.data.cameras).includes('GK977'), 'la lista no expone series de NVR');
+    for (const u of ['sup', 'beto']) {
+      const s = await loginAs(u); assert.equal(s.boot.data.cameras, undefined, u);
+      assert.equal((await call('GET', 'camera/ruiz-cortines-oriente', { cookie: s.cookie })).status, 403, u);
+    }
+    assert.equal((await call('GET', 'camera/ruiz-cortines-oriente')).status, 401, 'sin sesión no hay video');
+    const d = await loginAs('dir');
+    const r = await call('GET', 'camera/ruiz-cortines-oriente', { cookie: d.cookie, qs: { quality: 'main' } });
+    assert.equal(r.status, 200); assert.equal(r.data.source, 'live'); assert.equal(r.data.streamToken, 'ST-1');
+    assert.match(r.data.url, /^ezopen:\/\//); assert.equal(r.data.quality, 'main');
+    const body = JSON.stringify(r.data); assert.ok(!body.includes(KEY) && !body.includes(SECRET) && !body.includes('AT-1'), 'nunca llegan las llaves ni el accessToken');
+    const live = calls.find(c => c.path.endsWith('/live/address/get'));
+    assert.deepEqual([live.body.deviceSerial, live.body.channelNo, live.body.protocol, live.body.quality, live.body.code], ['GK9770536', 4, 1, 1, CODE]);
+    assert.equal(live.headers.Token, 'AT-1');
+    await call('GET', 'camera/abraham-lincoln-poniente', { cookie: d.cookie });
+    assert.equal(calls.filter(c => c.path.endsWith('/token/get')).length, 1, 'token en caché');
+    assert.equal((await call('GET', 'camera/no-existe', { cookie: d.cookie })).status, 404);
+    // Errores: se enmascaran llaves y códigos.
+    assert.equal(hik.redact(`fallo ${SECRET} ${KEY} ezopen://${CODE}@x code=${CODE}`).includes(SECRET), false);
+    assert.ok(!hik.redact(`ezopen://${CODE}@host`).includes(CODE));
+  } finally {
+    global.fetch = prev; hik._reset();
+    for (const k of ['HIKCONNECT_APP_KEY', 'HIKCONNECT_APP_SECRET', 'HIKCONNECT_DEVICE_CODES']) delete process.env[k];
+  }
+});
+test('cámaras: sin variables configuradas no aparecen', async () => {
+  resetDb(); await addUser('ana', 'admin');
+  const a = await loginAs('ana'); assert.equal(a.boot.data.cameras, undefined);
+  assert.equal((await call('GET', 'camera/ruiz-cortines-oriente', { cookie: a.cookie })).status, 503);
+});

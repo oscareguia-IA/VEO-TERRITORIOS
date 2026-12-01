@@ -33,6 +33,7 @@ const env=()=>{
 const apiHeaders=()=>{const {key}=env();const headers={'apikey':key,'Accept':'application/json'};if(!key.startsWith('sb_secret_'))headers['Authorization']=`Bearer ${key}`;return headers;};
 function qs(obj){const u=new URLSearchParams();for(const [k,v] of Object.entries(obj||{}))if(v!==null&&v!==undefined)u.set(k,String(v));return u.toString().replace(/\+/g,'%20')}
 const pgrest=require('../lib/pgrest.js');
+const hik=require('../lib/hikconnect.js');
 async function rest(table,{query={},method='GET',data,returning=true}={}){
  // Base de datos principal: PostgreSQL en DigitalOcean (DATABASE_URL). Sin esa variable se usa Supabase como antes.
  if(pgrest.enabled()){
@@ -195,7 +196,7 @@ async function handle(req,res){
   const onMap=d=>phaseOf.get(d.predio_id)!=='EN_OPERACION'||['foto','operacion'].includes(d.doc_type);
   const media=mediaByPredio(documents.filter(onMap));
   const docsCount=new Map(),pendingCount=new Map();for(const d of documents)docsCount.set(d.predio_id,(docsCount.get(d.predio_id)||0)+1);for(const r of requests)if(r.status==='pendiente')pendingCount.set(r.predio_id,(pendingCount.get(r.predio_id)||0)+1);
-  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),users:await withLoginLock(me,(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser)),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
+  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),...(isAdm(me)&&hik.configured()?{cameras:hik.cameraList()}:{}),users:await withLoginLock(me,(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser)),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
  }
  ensure(!me.must_change_password,'Debes cambiar la contraseña temporal antes de continuar.',403);
  if(key==='users'&&method==='POST'){
@@ -225,6 +226,13 @@ async function handle(req,res){
  }
  // Reporte ejecutivo (presentación para dirección): sólo administración, supervisión y legal.
  // Sin datos de contacto del propietario; incluye fotos, calificación, avance y último comentario.
+ // Cámaras Hikvision en vivo: sólo Administrador y DG. Entrega la URL ezopen + stream token (nunca las llaves de la API).
+ if(parts[0]==='camera'&&parts.length===2&&method==='GET'){
+  ensure(isAdm(me)&&!me.must_change_password,'Las cámaras en vivo sólo están disponibles para Administración.',403);
+  ensure(hik.configured(),'Las cámaras no están configuradas en el servidor.',503);
+  const stream=await hik.getCameraStream(parts[1],req.query?.quality==='main'?'main':'sub');ensure(stream,'Cámara desconocida.',404);
+  return stream; // nunca registrar: la URL ezopen lleva el código de la NVR
+ }
  if(key==='report'&&method==='GET'){
   ensure(['admin','dg','supervisor','legal'].includes(me.role),'Sólo administración, supervisión y legal generan el reporte ejecutivo.',403);
   const docCols='id,predio_id,doc_type,storage_path,original_filename,created_at,taken_at';

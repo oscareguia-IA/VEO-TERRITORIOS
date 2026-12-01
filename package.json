@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@sentry/node": "9.47.1",
+    "ezuikit-js": "9.0.26",
     "pg": "8.16.3"
   }
 }

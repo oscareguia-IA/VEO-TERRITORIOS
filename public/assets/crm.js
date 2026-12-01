@@ -147,7 +147,7 @@ async function loadAll(){
  const gk=googleMapsJSKey();if(gk&&window.VEOGoogleMap)setTimeout(()=>loadGoogleMapsJS(gk).catch(()=>{}),state.view==='mapa'?0:1200);
 }
 async function refresh(reopen=false){const current=state.drawer?.predio?.id;const tab=state.drawerTab;await loadAll();if(reopen&&current){await openPredio(current,tab)}}
-function loginScreen(){state.user=null;shell.classList.add('hidden');document.getElementById('drawer').innerHTML='';loginRoot.innerHTML=`<div class="auth-wrap"><div class="auth-card login-card"><span class="logo-anim"><img class="login-logo" src="${DEMO_LOGO}" alt="Logotipo VEO" /></span><div class="page-kicker">VEO TERRITORIOS</div><h1>Iniciar sesión</h1><p class="login-subtitle">Accede a tu espacio VEO TERRITORIOS</p><form data-form="login"><div class="field-group"><label class="field-label" for="veo-login-username">Usuario</label><input id="veo-login-username" name="username" class="field" autocomplete="username" required placeholder="Nombre de usuario" /></div><div class="field-group"><label class="field-label" for="veo-login-password">Contraseña</label><input id="veo-login-password" name="password" type="password" class="field" autocomplete="current-password" required placeholder="Contraseña" /></div><label class="auth-show-password"><input type="checkbox" data-toggle-password aria-label="Mostrar contraseña" /><span>Mostrar contraseña</span></label><button class="btn btn-primary" type="submit">ENTRAR AL CRM</button></form><p class="login-footnote">Acceso autorizado VEO</p>${hasLocalDemoData()?'<button type="button" class="btn btn-ghost small mt12" data-action="export-local-backup">RESPALDAR DATOS ANTERIORES DE ESTE DISPOSITIVO</button>':''}</div></div>`}
+function loginScreen(){window.VEOCamaras?.destroyAll();state.user=null;shell.classList.add('hidden');document.getElementById('drawer').innerHTML='';loginRoot.innerHTML=`<div class="auth-wrap"><div class="auth-card login-card"><span class="logo-anim"><img class="login-logo" src="${DEMO_LOGO}" alt="Logotipo VEO" /></span><div class="page-kicker">VEO TERRITORIOS</div><h1>Iniciar sesión</h1><p class="login-subtitle">Accede a tu espacio VEO TERRITORIOS</p><form data-form="login"><div class="field-group"><label class="field-label" for="veo-login-username">Usuario</label><input id="veo-login-username" name="username" class="field" autocomplete="username" required placeholder="Nombre de usuario" /></div><div class="field-group"><label class="field-label" for="veo-login-password">Contraseña</label><input id="veo-login-password" name="password" type="password" class="field" autocomplete="current-password" required placeholder="Contraseña" /></div><label class="auth-show-password"><input type="checkbox" data-toggle-password aria-label="Mostrar contraseña" /><span>Mostrar contraseña</span></label><button class="btn btn-primary" type="submit">ENTRAR AL CRM</button></form><p class="login-footnote">Acceso autorizado VEO</p>${hasLocalDemoData()?'<button type="button" class="btn btn-ghost small mt12" data-action="export-local-backup">RESPALDAR DATOS ANTERIORES DE ESTE DISPOSITIVO</button>':''}</div></div>`}
 function passwordChangeScreen(force=false){
  shell.classList.add('hidden');
  const html=`<div class="auth-wrap"><div class="auth-card"><span class="logo-anim"><img class="login-logo" src="${DEMO_LOGO}" alt="VEO" /></span><div class="page-kicker">${force?'PRIMER ACCESO · CAMBIO OBLIGATORIO':'SEGURIDAD DE CUENTA'}</div><h1>${force?'Protege tu cuenta':'Cambiar mi contraseña'}</h1><p>${force?'La contraseña inicial fue asignada por el Administrador. Define una contraseña privada para continuar.':'Sólo tú puedes cambiar tu contraseña personal. El Administrador puede restablecerla, pero no consultarla.'}</p>${changePasswordForm(force)}${force?'<button type="button" class="btn btn-ghost small mt12" data-action="logout">CERRAR SESIÓN Y CAMBIAR DE USUARIO</button>':''}</div></div>`;
@@ -162,15 +162,27 @@ function renderNav(){
  document.getElementById('main-nav').innerHTML=NAV.filter(([key])=>(key!=='credenciales'||isAdmin())&&(key!=='brokers'||state.user.role!=='broker')&&(key!=='reportes'||canReport())).map(([key,label,ico])=>`<button data-action="nav" data-view="${key}" class="${state.view===key?'active':''}" title="${label}" aria-current="${state.view===key?'page':'false'}">${icon(ico)} <span>${label}</span>${key==='aprobaciones'&&pending?`<span class="count">${pending}</span>`:''}</button>`).join('');
  document.getElementById('side-profile').innerHTML=`<div class="avatar">${E(initials(state.user?.display_name))}</div><div class="profile-info"><strong>${E((state.user?.display_name||'').replace(/\s*·\s*Modo demostración/gi,''))}</strong><small>${E(state.user?.role?.toUpperCase())}</small></div><button class="icon-btn" data-action="my-password" title="Cambiar mi contraseña" aria-label="Cambiar mi contraseña">⚿</button><button class="icon-btn" data-action="logout" title="Cerrar sesión" aria-label="Cerrar sesión">⏻</button>`;
  const mobile=document.getElementById('mobile-nav');if(mobile)mobile.innerHTML=[['dashboard','Inicio','grid'],['mapa','Mapa','map'],['pipeline','Fases','pipeline'],['predios','Predios','pin'],['aprobaciones','Revisar','approval']].map(([key,label,ico])=>`<button type="button" data-action="nav" data-view="${key}" class="${state.view===key?'active':''}" aria-label="${label}" aria-current="${state.view===key?'page':'false'}">${icon(ico)}<span>${label}</span></button>`).join('');
- const label=NAV.find(x=>x[0]===state.view)?.[1]||'Centro de control';
+ const label=NAV.find(x=>x[0]===state.view)?.[1]||(state.view==='operacion'?'Cámaras en vivo':'Centro de control');
  const breadcrumb=document.querySelector('.top-crumb');if(breadcrumb)breadcrumb.innerHTML=`VEO <span>/</span> ${E(label.toUpperCase())}`;
  closeMobileMenu();
 }
 document.addEventListener('veo-install-ready',()=>{if(state.data&&(state.view||'dashboard')==='dashboard')render()});
+// Cámaras Hikvision en vivo de los sitios en operación. Sólo Administrador y DG: el servidor
+// entrega la lista únicamente a esos roles y valida el rol en cada solicitud de video.
+const canMonitor=()=>isAdmin()&&!!state.data?.cameras?.length;
+function renderOperacion(){
+ if(!canMonitor())return title('ACCESO RESTRINGIDO','Cámaras en vivo','Disponible sólo para Administración.');
+ const sites=new Map();for(const c of state.data.cameras){if(!sites.has(c.site))sites.set(c.site,[]);sites.get(c.site).push(c)}
+ const ico='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg>';
+ return title('SITIOS EN OPERACIÓN','Cámaras en vivo','Lo que se ve hoy en las pantallas DOOH, directo desde las cámaras de cada sitio.',`<button type="button" class="btn btn-ghost" data-action="operating-list">VER EXPEDIENTES EN OPERACIÓN</button>`)+
+ `<p class="cam-note">El video se conecta sólo mientras esta vista está abierta y en pantalla. Cada cámara usa ~0.5 Mbps del enlace Starlink del sitio; «HD» consume más.</p>`+
+ [...sites].map(([site,cams])=>`<section class="cam-site"><h2 class="cam-site-h"><i class="cam-live-dot"></i>${E(site)}</h2><div class="cam-grid">${cams.map(c=>`<article class="cam-tile" data-cam="${E(c.id)}" data-quality="sub" data-state="idle"><div class="cam-video"></div><div class="cam-overlay">Esperando…</div><div class="cam-bar"><span class="cam-name">${E(c.view)}</span><span class="cam-tools"><button type="button" class="cam-btn" data-cam-hd aria-pressed="false" title="Alta definición">HD</button><button type="button" class="cam-btn" data-cam-full title="Pantalla completa" aria-label="Pantalla completa">${ico}</button></span></div></article>`).join('')}</div></section>`).join('');
+}
 function render(){
  if(!state.data)return;
+ window.VEOCamaras?.destroyAll(); // corta el video al cambiar de vista (ahorro de datos Starlink)
  closeMap();renderNav();
- const views={dashboard:renderDashboard,mapa:renderMap,pipeline:renderPipeline,predios:renderPredios,aprobaciones:renderApprovals,brokers:renderBrokers,fuentes:renderSources,config:renderConfig,credenciales:renderCredentials,reportes:renderReports,ayuda:()=>window.VEOAyuda?window.VEOAyuda.html(state.user):title('CENTRO DE AYUDA','Ayuda','Cargando…')};
+ const views={dashboard:renderDashboard,mapa:renderMap,pipeline:renderPipeline,predios:renderPredios,aprobaciones:renderApprovals,brokers:renderBrokers,fuentes:renderSources,config:renderConfig,credenciales:renderCredentials,reportes:renderReports,operacion:renderOperacion,ayuda:()=>window.VEOAyuda?window.VEOAyuda.html(state.user):title('CENTRO DE AYUDA','Ayuda','Cargando…')};
  root.innerHTML=(views[state.view]||renderDashboard)();
  // «Registrar predio» sólo en Inicio, Mapa de oportunidades y Pipeline
  const vista=views[state.view]?state.view:'dashboard';
@@ -180,6 +192,7 @@ function render(){
  hydrateGoogleMaps();
  if(state.view==='mapa'){fitMobileMap();setTimeout(initMap,70)}
  if(state.view==='reportes')setTimeout(drawReportPreview,30);
+ if(state.view==='operacion'&&canMonitor())window.VEOCamaras?.mount(root);
 }
 // Celular: el mapa va arriba y ocupa todo el alto visible entre la barra superior y el menú inferior.
 function fitMobileMap(){
@@ -790,6 +803,7 @@ async function action(target){const cmd=target.dataset.action,id=+target.dataset
   if(cmd==='clear-filters'){state.search='';state.selectedCorridor=0;state.brokerFilter='';state.phaseFilter='';render();return}
   if(cmd==='aforo-minus'){aforoEscala(aforoZoomActual-25);return} if(cmd==='aforo-plus'){aforoEscala(aforoZoomActual+25);return} if(cmd==='aforo-fit'){aforoEscala(100);return} if(cmd==='aforo-double'){aforoEscala(200);return} if(cmd==='open-sheet'){const c=corridor(id);if(c&&!hasSheet(c))throw Error('Este corredor no tiene ficha de aforo en el estudio.');showSheet(id);return}
   if(cmd==='search-node'){await searchNode(id);return}
+  if(cmd==='dash-operating'&&canMonitor()){state.view='operacion';render();window.scrollTo({top:0,behavior:'instant'});return}
     if(cmd==='operating-list'||cmd==='dash-operating'){state.search='';state.selectedCorridor=0;state.brokerFilter='';state.phaseFilter='EN_OPERACION';state.view='predios';render();window.scrollTo({top:0,behavior:'instant'});return}
   if(cmd==='rep-present'||cmd==='rep-pdf'){const d=await reportData();if(!d)return;const o=reportOpts();if(cmd==='rep-present')window.VEOReport.present(d,o);else{const b=target;b.disabled=true;const old=b.textContent;try{await window.VEOReport.pdf(d,o,(i,n)=>{b.textContent=`GENERANDO PDF ${i}/${n}…`});toast('PDF horizontal descargado.')}finally{b.disabled=false;b.textContent=old}}return}
   if(cmd==='rep-refresh'){state.report.data=null;await drawReportPreview();toast('Reporte actualizado.');return}

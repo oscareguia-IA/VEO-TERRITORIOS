@@ -1,0 +1,86 @@
+/* VEO Territorios · Cámaras Hikvision en vivo (EZUIKit + ezopen).
+ * El servidor (/api/camera/:id) entrega una URL ezopen y un stream token de corta vida; las llaves nunca llegan aquí.
+ * Ahorro de datos (las cámaras transmiten por Starlink): cada reproductor se destruye al salir de la vista,
+ * se pausa cuando la pestaña queda oculta y sólo se conecta cuando la tarjeta está en pantalla.
+ * window.VEOCamaras.mount(raiz) / .destroyAll()
+ */
+(function(){
+ 'use strict';
+ const LIB='/assets/vendor/ezuikit.js?v=9.0.26';
+ const CONNECT_TIMEOUT_MS=25000;          // EZUIKit puede quedarse colgado si la red bloquea el video
+ const MAX_TIMEOUT_MS=2147483647;
+ let libPromise=null;
+ function loadLib(){
+  if(window.EZUIKit&&window.EZUIKit.EZUIKitPlayer)return Promise.resolve(window.EZUIKit);
+  if(!libPromise)libPromise=new Promise((ok,ko)=>{const s=document.createElement('script');s.src=LIB;s.async=true;
+   s.onload=()=>window.EZUIKit&&window.EZUIKit.EZUIKitPlayer?ok(window.EZUIKit):ko(new Error('reproductor no disponible'));
+   s.onerror=()=>{libPromise=null;s.remove();ko(new Error('no se pudo descargar el reproductor'))};document.head.appendChild(s)});
+  return libPromise;
+ }
+ const ctrls=new Set();let observer=null;
+ function Tile(tile){
+  const id=tile.dataset.cam,box=tile.querySelector('.cam-video'),ov=tile.querySelector('.cam-overlay');
+  let run=0,player=null,timers=[],ro=null,state='idle',visible=false;
+  const show=(html,cls)=>{ov.innerHTML=html;ov.className='cam-overlay'+(cls?' '+cls:'');ov.hidden=!html};
+  const setState=s=>{state=s;tile.dataset.state=s};
+  function stop(next='idle'){
+   run++;timers.forEach(clearTimeout);timers=[];if(ro){ro.disconnect();ro=null}
+   const p=player;player=null;if(p){try{const r=p.destroy();if(r&&r.catch)r.catch(()=>{})}catch(_){}} // corta WebSocket y decodificador
+   box.innerHTML='';setState(next);
+  }
+  function fail(msg){stop('error');show(`<span class="cam-err">${msg}</span><button type="button" class="btn btn-ghost small" data-cam-retry>RECONECTAR</button>`,'is-error')}
+  async function start(){
+   stop('loading');const my=run;show('<span class="cam-spin"></span>Conectando cámara…');
+   const alive=()=>my===run;
+   try{
+    const quality=tile.dataset.quality==='main'?'main':'sub';
+    const r=await fetch(`/api/camera/${encodeURIComponent(id)}?quality=${quality}`,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(20000)});
+    if(!alive())return;
+    if(r.status===401){fail('Tu sesión expiró. Vuelve a entrar.');return}
+    const data=await r.json().catch(()=>({}));if(!alive())return;
+    if(!r.ok)throw new Error(data.detail||data.error||('HTTP '+r.status));
+    if(data.source!=='live')throw new Error(data.error||'sin señal');
+    const EZ=await loadLib();if(!alive())return;
+    setState('connecting');
+    // Contenedor con id propio (EZUIKit lo busca por id y es dueño de su contenido).
+    const cid='ezplayer-'+id+'-'+my;box.innerHTML=`<div id="${cid}" class="cam-player"></div>`;
+    let playing=false;
+    player=new EZ.EZUIKitPlayer({
+     id:cid,url:data.url,accessToken:data.streamToken,env:{domain:data.streamDomain},
+     staticPath:location.origin+'/ezuikit_static', // decodificador servido desde nuestro dominio
+     template:'simple',audio:false,scaleMode:2,width:box.clientWidth||640,height:box.clientHeight||360,language:'en',
+     loggerOptions:{level:'ERROR'},
+     handleSuccess:()=>{if(!alive())return;playing=true;setState('playing');show('')},
+     handleError:info=>{if(!alive())return;const bad=info&&info.type==='handleRunTimeInfoError'&&Number(info.retcode)===5;fail(bad?'Código de verificación de la NVR incorrecto.':'Se perdió la señal de la cámara.')}
+    });
+    if(window.ResizeObserver){ro=new ResizeObserver(()=>{try{player&&player.resize&&player.resize(box.clientWidth,box.clientHeight)}catch(_){}});ro.observe(box)}
+    timers.push(setTimeout(()=>{if(alive()&&!playing)fail(`Sin video después de ${CONNECT_TIMEOUT_MS/1000} s.`)},CONNECT_TIMEOUT_MS));
+    const left=Math.min(Math.max(Date.parse(data.expiresAt)-Date.now(),0),MAX_TIMEOUT_MS);
+    timers.push(setTimeout(()=>{if(alive())fail('La sesión de la cámara expiró.')},left));
+   }catch(e){if(alive())fail('No se pudo obtener la cámara: '+String(e&&e.message||e).replace(/[<>&"]/g,''))}
+  }
+  tile.addEventListener('click',ev=>{
+   if(ev.target.closest('[data-cam-retry]')){start();return}
+   const fs=ev.target.closest('[data-cam-full]');if(fs){const el=tile;(document.fullscreenElement===el?document.exitFullscreen():(el.requestFullscreen||el.webkitRequestFullscreen||(()=>{})).call(el));return}
+   const hd=ev.target.closest('[data-cam-hd]');if(hd){tile.dataset.quality=tile.dataset.quality==='main'?'sub':'main';hd.classList.toggle('active',tile.dataset.quality==='main');hd.setAttribute('aria-pressed',tile.dataset.quality==='main');start()}
+  });
+  const c={tile,
+   setVisible(v){visible=v;if(v&&document.visibilityState==='visible'&&(state==='idle'||state==='paused'))start();else if(!v&&state!=='idle'&&state!=='error'){stop('paused');show('Pausada fuera de pantalla')}},
+   pause(){if(state!=='idle'&&state!=='error'){stop('paused');show('Pausada')}},
+   resume(){if(visible&&state==='paused')start()},
+   destroy(){stop('idle')}};
+  return c;
+ }
+ function onVisibility(){for(const c of ctrls){if(document.visibilityState==='hidden')c.pause();else c.resume()}}
+ function destroyAll(){for(const c of ctrls)c.destroy();ctrls.clear();if(observer){observer.disconnect();observer=null}document.removeEventListener('visibilitychange',onVisibility)}
+ function mount(root){
+  destroyAll();
+  const tiles=[...(root||document).querySelectorAll('.cam-tile[data-cam]')];if(!tiles.length)return;
+  const byEl=new Map();
+  for(const t of tiles){const c=Tile(t);ctrls.add(c);byEl.set(t,c)}
+  if('IntersectionObserver' in window){observer=new IntersectionObserver(es=>{for(const e of es)byEl.get(e.target)?.setVisible(e.isIntersecting)},{threshold:0.15});tiles.forEach(t=>observer.observe(t))}
+  else for(const c of ctrls)c.setVisible(true);
+  document.addEventListener('visibilitychange',onVisibility);
+ }
+ window.VEOCamaras={mount,destroyAll};
+})();
