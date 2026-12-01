@@ -1393,3 +1393,7 @@ button,select,[role="button"]{-webkit-tap-highlight-color:transparent}
 .ut-login small{font-size:9.5px;font-weight:900;letter-spacing:1px;color:#a9c4d5}
 .ut-login b{font-size:16px;color:#fff;font-family:ui-monospace,Menlo,monospace;letter-spacing:.3px;user-select:all}
 .ut-locked{flex-basis:100%;font-size:11.5px;font-weight:800;color:#ffacc4}
+
+/* Mapa: foto que el navegador no puede mostrar (HEIC en Chrome) */
+.veo-gmap-slide.is-broken{position:relative;background:#132236}
+.veo-gmap-slide.is-broken:before{content:'📷 Foto en formato iPhone (HEIC)\A Toca para abrirla';white-space:pre;position:absolute;left:0;right:0;top:38%;text-align:center;font-size:12.5px;font-weight:700;line-height:1.5;color:#cfe0ec;pointer-events:none}

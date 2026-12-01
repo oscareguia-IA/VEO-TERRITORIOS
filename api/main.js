@@ -104,9 +104,10 @@ function standardName(type,original,docs){const m=/\.([a-z0-9]{1,5})$/i.exec(Str
 const DISPLAY_EXT=/\.(jpe?g|png|webp)$/i;
 const isDisplayPhoto=d=>d.doc_type==='foto'&&DISPLAY_EXT.test(String(d.original_filename||d.storage_path||''));
 const VIDEO_EXT=/\.(mp4|mov|m4v|webm)$/i;
-const mediaKind=d=>{const n=String(d.original_filename||d.storage_path||'');if(VIDEO_EXT.test(n))return 'video';if(['foto','satelital','dron','operacion'].includes(d.doc_type)&&DISPLAY_EXT.test(n))return 'img';return null};
+const HEIC_EXT=/\.(heic|heif)$/i,MAP_MEDIA_MAX=10;
+const mediaKind=d=>{const n=String(d.original_filename||d.storage_path||'');if(VIDEO_EXT.test(n))return 'video';if(['foto','satelital','dron','operacion'].includes(d.doc_type)&&(DISPLAY_EXT.test(n)||HEIC_EXT.test(n)))return 'img';return null};
 const mediaItem=d=>({id:d.id,kind:mediaKind(d),by:d.uploaded_by_name||'',at:d.taken_at||d.created_at,name:d.original_filename||''});
-function mediaByPredio(documents){const m={};for(const d of documents){if(!mediaKind(d))continue;(m[d.predio_id]=m[d.predio_id]||[]).push(d)}for(const k in m)m[k]=m[k].sort((a,b)=>b.id-a.id).slice(0,12).map(mediaItem);return m}
+function mediaByPredio(documents){const m={};for(const d of documents){if(!mediaKind(d))continue;(m[d.predio_id]=m[d.predio_id]||[]).push(d)}const heic=d=>HEIC_EXT.test(String(d.original_filename||d.storage_path||''))?1:0;for(const k in m)m[k]=m[k].sort((a,b)=>heic(a)-heic(b)||b.id-a.id).slice(0,MAP_MEDIA_MAX).map(mediaItem);return m}
 function docGeo(b){
  // La ubicación de la foto es opcional: si la foto trae GPS (EXIF) se valida y se guarda.
  if(b.geo_lat===undefined||b.geo_lat===null||b.geo_lat==='')return{};

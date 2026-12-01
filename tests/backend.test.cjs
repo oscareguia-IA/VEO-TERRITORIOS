@@ -392,6 +392,21 @@ test('fase 2 → 3 exige el recibo de pago del predial', async () => {
   assert.equal((await call('POST', 'predios/1/request', { ...b, body: {} })).status, 200);
 });
 
+test('mapa: el pin muestra hasta 10 fotos, incluidas las HEIC de iPhone (al final)', async () => {
+  const beto = await addUser('beto', 'broker');
+  db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: 'Muchas fotos', broker_id: beto.id, created_by: beto.id, active: true, phase: 'BUSQUEDA_FACTIBILIDAD', corridor_id: 1 });
+  let id = 0; const doc = (f, t = 'foto') => db.veo_documents.push({ id: ++id, predio_id: 1, doc_type: t, storage_path: `1/${f}`, original_filename: f });
+  for (let i = 1; i <= 6; i++) doc(`foto_predio_${i}.heic`);
+  for (let i = 1; i <= 6; i++) doc(`foto_${i}.jpg`);
+  doc('recibo.jpg', 'predial');
+  const { boot } = await loginAs('beto');
+  const media = boot.data.predios[0].media;
+  assert.equal(media.length, 10, 'máximo 10');
+  assert.ok(media.slice(0, 6).every(m => m.name.endsWith('.jpg')), 'primero las que se ven en cualquier navegador');
+  assert.equal(media.filter(m => m.name.endsWith('.heic')).length, 4);
+  assert.ok(!media.some(m => m.name === 'recibo.jpg'), 'documentos que no son fotos no salen en el mapa');
+});
+
 test('mapa: en EN OPERACIÓN sólo fotos del predio y de operación; otras fases sin cambio', async () => {
   const beto = await addUser('beto', 'broker');
   db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: 'Operando', broker_id: beto.id, created_by: beto.id, active: true, phase: 'EN_OPERACION', corridor_id: 1 },
