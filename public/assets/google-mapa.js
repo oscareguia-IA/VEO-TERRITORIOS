@@ -37,6 +37,8 @@
       this._clickHandler=e=>{
         const nav=e.target.closest?.('[data-veo-nav]');
         if(nav){e.preventDefault();const track=nav.closest('.veo-gmap-media')?.querySelector('.veo-gmap-track');if(track){track.scrollBy({left:(nav.dataset.veoNav==='next'?1:-1)*track.clientWidth,behavior:'smooth'});setTimeout(()=>track._veoFit?.(),420)}return}
+        const more=e.target.closest?.('[data-veo-more]');
+        if(more){e.preventDefault();const box=more.closest('.veo-gmap-notes');const open=box?.classList.toggle('is-open');more.textContent=open?'Ver menos':'Ver más';return}
         const b=e.target.closest?.('[data-veo-open]');
         if(b){e.preventDefault();this.closeInfo();this.onMarker?.(Number(b.dataset.veoOpen))}
       };
@@ -161,6 +163,8 @@
         `<strong class="veo-gmap-title">${esc(item.name||'Predio VEO')}</strong>`+
         `<small class="veo-gmap-sub">${esc(item.code||'')}</small>`+
         (item.corridorName?`<small class="veo-gmap-corr">${esc(item.corridorName)}</small>`:'')+
+        (Number.isFinite(+item.score)&&item.score!==null&&item.score!==''?(()=>{const s=Math.max(0,Math.min(100,Math.round(+item.score))),c=s>=70?'ok':s>=50?'mid':'low';return `<div class="veo-gmap-score ${c}"><span>Calificación</span><b>${s}%</b><i><em style="width:${s}%"></em></i></div>`})():'')+
+        (String(item.notes||'').trim()?`<div class="veo-gmap-notes"><small>Observaciones de factibilidad y negociación</small><p>${esc(String(item.notes).trim())}</p>${String(item.notes).trim().length>140?'<button type="button" class="veo-gmap-more" data-veo-more>Ver más</button>':''}</div>`:'')+
         `<div class="veo-gmap-actions">`+
         (item.googleUrl?`<a class="veo-gmap-maps" href="${esc(item.googleUrl)}" target="_blank" rel="noopener noreferrer">↗ Google Maps</a>`:'')+
         `<button type="button" class="veo-gmap-open" data-veo-open="${esc(item.id)}">Expediente</button></div></div>`;

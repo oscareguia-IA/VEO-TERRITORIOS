@@ -1397,3 +1397,16 @@ button,select,[role="button"]{-webkit-tap-highlight-color:transparent}
 /* Mapa: foto que el navegador no puede mostrar (HEIC en Chrome) */
 .veo-gmap-slide.is-broken{position:relative;background:#132236}
 .veo-gmap-slide.is-broken:before{content:'📷 Foto en formato iPhone (HEIC)\A Toca para abrirla';white-space:pre;position:absolute;left:0;right:0;top:38%;text-align:center;font-size:12.5px;font-weight:700;line-height:1.5;color:#cfe0ec;pointer-events:none}
+
+/* Globo del mapa: calificación y observaciones */
+.veo-gmap-score{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:7px;margin-top:8px;font-size:12px;color:#5b6b7f}
+.veo-gmap-score b{font-size:15px;color:#0d2340}
+.veo-gmap-score i{height:7px;border-radius:4px;background:#e4e9f1;overflow:hidden}
+.veo-gmap-score em{display:block;height:100%;border-radius:4px}
+.veo-gmap-score.ok em{background:#1fa971}.veo-gmap-score.mid em{background:#ec8a1f}.veo-gmap-score.low em{background:#e33a6f}
+.veo-gmap-score.ok b{color:#178a5c}.veo-gmap-score.mid b{color:#b8650c}.veo-gmap-score.low b{color:#c2185b}
+.veo-gmap-notes{margin-top:9px;padding:8px 10px;border-radius:9px;background:#f3f6fb;border-left:3px solid #fa3b74}
+.veo-gmap-notes small{display:block;font-size:10px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:#7a8799;margin-bottom:3px}
+.veo-gmap-notes p{margin:0;font-size:12.5px;line-height:1.45;color:#1d2b40;white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.veo-gmap-notes.is-open p{display:block;-webkit-line-clamp:unset;max-height:180px;overflow-y:auto}
+.veo-gmap-more{margin-top:4px;padding:0;border:0;background:none;color:#c2185b;font-family:inherit;font-size:12px;font-weight:700;line-height:1.3;cursor:pointer}

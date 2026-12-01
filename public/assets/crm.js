@@ -337,7 +337,7 @@ async function initMap(){const el=document.getElementById('opportunities-map');i
  const gkey=googleMapsJSKey();let MapClass=window.VEOMapNative;
  if(gkey&&window.VEOGoogleMap){try{await loadGoogleMapsJS(gkey);MapClass=window.VEOGoogleMap}catch(e){console.warn('Google Maps no disponible; se usa el mapa VEO.',e.message)}}
  if(!el.isConnected)return;
- state.map=new MapClass(el,{center,zoom:z,mode:'streets',markers:pins.map(p=>({id:p.id,lat:+p.lat,lng:+p.lng,color:phaseColor(p.phase),name:p.alias,code:p.code,phase:phaseName(p.phase),googleUrl:googlePinUrl(p.lat,p.lng),media:p.media||[],corridorName:corridorLabel(p.corridor_id),label:`${p.code} · ${p.alias} · ${phaseName(p.phase)}`})).concat(photoMarkers(pins)),onMarker:id=>openPredio(id)});
+ state.map=new MapClass(el,{center,zoom:z,mode:'streets',markers:pins.map(p=>({id:p.id,lat:+p.lat,lng:+p.lng,color:phaseColor(p.phase),name:p.alias,code:p.code,phase:phaseName(p.phase),googleUrl:googlePinUrl(p.lat,p.lng),media:p.media||[],score:p.score,notes:p.notas||'',corridorName:corridorLabel(p.corridor_id),label:`${p.code} · ${p.alias} · ${phaseName(p.phase)}`})).concat(photoMarkers(pins)),onMarker:id=>openPredio(id)});
  // Una selección debe mostrar la mayor longitud posible, no solo la intersección guía.
  // Si hay trazado OSM en memoria se usa inmediatamente; si aún no, mostrar el
  // área orientativa y reajustar al eje real cuando llegue la geometría.
