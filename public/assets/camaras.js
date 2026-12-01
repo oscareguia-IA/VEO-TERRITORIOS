@@ -9,6 +9,18 @@
  const LIB='/assets/vendor/ezuikit.js?v=9.0.26';
  const CONNECT_TIMEOUT_MS=25000;          // EZUIKit puede quedarse colgado si la red bloquea el video
  const MAX_TIMEOUT_MS=2147483647;
+ // El reproductor envía sus consultas a EZVIZ como multipart/form-data, y Vercel entrega ese cuerpo vacío
+ // al servidor (EZVIZ respondía 10001 «parámetros vacíos»). Sólo para nuestro intermediario /api/ezviz/
+ // se convierte a application/x-www-form-urlencoded, que Vercel sí interpreta. Nada más se modifica.
+ const EZ_PREFIX=location.origin+'/api/ezviz/';
+ const toForm=b=>{if(typeof FormData==='undefined'||!(b instanceof FormData))return b;const p=new URLSearchParams();for(const [k,v] of b.entries())if(typeof v==='string')p.append(k,v);return p};
+ if(!window.__veoEzvizBody){window.__veoEzvizBody=true;
+  const f0=window.fetch;
+  window.fetch=function(input,init){try{const url=typeof input==='string'?input:(input&&input.url)||String(input);if(String(url).indexOf(EZ_PREFIX)===0&&init&&init.body)init=Object.assign({},init,{body:toForm(init.body)})}catch(_){}return f0.call(this,input,init)};
+  const open0=XMLHttpRequest.prototype.open,send0=XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open=function(m,url){this.__veoEz=String(url||'').indexOf(EZ_PREFIX)===0||String(url||'').indexOf('/api/ezviz/')===0;return open0.apply(this,arguments)};
+  XMLHttpRequest.prototype.send=function(body){return send0.call(this,this.__veoEz?toForm(body):body)};
+ }
  let libPromise=null;
  function loadLib(){
   if(window.EZUIKit&&window.EZUIKit.EZUIKitPlayer)return Promise.resolve(window.EZUIKit);
