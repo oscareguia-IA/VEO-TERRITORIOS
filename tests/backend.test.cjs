@@ -598,6 +598,7 @@ test('cámaras: sólo Administrador y DG; flujo token → streamtoken → ezopen
     const a = await loginAs('ana');
     assert.equal(a.boot.data.cameras.length, 4);
     assert.ok(!JSON.stringify(a.boot.data.cameras).includes('GK977'), 'la lista no expone series de NVR');
+    assert.deepEqual(a.boot.data.cameras[0].info, { brillo: 95, player: { estado: 'En Operación' }, procesador: { estado: 'Sin Alarma' }, consumo: { kw: 19 } }, 'datos de prueba por pantalla');
     for (const u of ['sup', 'beto']) {
       const s = await loginAs(u); assert.equal(s.boot.data.cameras, undefined, u);
       assert.equal((await call('GET', 'camera/ruiz-cortines-oriente', { cookie: s.cookie })).status, 403, u);

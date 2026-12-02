@@ -1567,3 +1567,6 @@ i.all{background:var(--cyan)}
 .camx-osd-time,.camx-live,.camx-osd-name{white-space:nowrap}
 @container (max-width:340px){.camx-live{display:none!important}.camx-osd{font-size:9.5px;padding:7px 8px}.cam-btn{height:26px;min-width:28px;padding:0 6px}}
 @container (max-width:250px){.camx-osd-time{font-size:9px}}
+.camx-f dd .camx-ok,.camx-state[data-tone="ok"]{color:#70e3b3;font-weight:900}
+.camx-state{font-size:12.5px}
+.camx-bar span{background:var(--green)}
