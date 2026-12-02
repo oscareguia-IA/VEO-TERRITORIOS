@@ -1570,3 +1570,14 @@ i.all{background:var(--cyan)}
 .camx-f dd .camx-ok,.camx-state[data-tone="ok"]{color:#70e3b3;font-weight:900}
 .camx-state{font-size:12.5px}
 .camx-bar span{background:var(--green)}
+/* Simetría: la tarjeta del mapa mide lo mismo que las de los sitios (misma altura, bordes y franja superior) */
+.camx-map-card{position:relative}
+.camx-map-card:before{content:'';position:absolute;left:0;top:0;width:180px;height:3px;background:linear-gradient(90deg,var(--pink),var(--cyan),var(--purple));z-index:1}
+@media (min-width:1681px){
+ .camx-layout{align-items:stretch}
+ .camx-side{position:static;display:flex}
+ .camx-map-card{display:flex;flex-direction:column;flex:1}
+ .camx-map{flex:1;height:auto;min-height:300px}
+ .camx-main,.camx-sites{height:100%}
+ .camx-sites{align-items:stretch}
+}
