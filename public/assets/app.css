@@ -1513,3 +1513,35 @@ body.veo-lb-open{overflow:hidden}
 @media (max-width:900px){.camx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:720px){.camx-site{padding:14px}.camx-cams{grid-template-columns:1fr}.camx-site-head{flex-wrap:wrap}.camx-site-meta{width:100%;flex-direction:row;justify-content:space-between;align-items:center}.cam-btn{height:36px;min-width:40px}.camx-kpi{padding:12px}.camx-kpi b{font-size:21px}}
 @media (prefers-reduced-motion:reduce){.camx-dot,.cam-spin,.camx-rec i,.camx-badge i,.camx-pill i{animation:none!important}}
+/* Cámaras · mapa lateral fijo (columna izquierda) */
+.camx-layout{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:18px;align-items:start}
+.camx-main{min-width:0}
+.camx-side{position:sticky;top:92px;min-width:0}
+.camx-map-card{background:#0e223d;border:1px solid #233f5d;border-radius:19px;overflow:hidden}
+.camx-map-head{display:flex;flex-direction:column;gap:6px;padding:16px 18px 12px}
+.camx-map-head .page-kicker{margin:0}
+.camx-map-legend{display:flex;align-items:center;gap:7px;font-size:11px;color:#9eb3c9;font-weight:700}
+.camx-map-legend i,.camx-map-sum i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.camx-map-legend i+i,.camx-map-legend i:nth-of-type(2){margin-left:8px}
+i.ok{background:var(--green);box-shadow:0 0 0 3px #5ed8aa2e}
+i.off{background:#7f93ab}
+i.all{background:var(--cyan)}
+.camx-map{position:relative;height:clamp(320px,46vh,460px);background:#13334b;border-top:1px solid #233f5d;border-bottom:1px solid #233f5d;cursor:default}
+.camx-map .gm-style{cursor:default!important}
+.camx-map .gm-style-cc,.camx-map a[href*="maps.google"]{opacity:.7}
+.camx-map-empty{position:absolute;inset:0;display:grid;place-items:center;color:#8ca7bd;font-size:12px;text-align:center;padding:20px}
+.camx-maplabel{position:absolute;transform:translate(14px,-50%);background:#0b1d37f2;border:1px solid #35537b;border-radius:10px;padding:7px 10px;white-space:nowrap;box-shadow:0 8px 20px #0007;pointer-events:none;font-family:'DM Sans',sans-serif}
+.camx-maplabel.left{transform:translate(calc(-100% - 14px),-50%)}
+.camx-maplabel b{display:block;color:#f0f6ff;font-size:11px;letter-spacing:.6px;font-weight:900}
+.camx-maplabel span{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:10.5px;font-weight:700}
+.camx-maplabel span i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.camx-maplabel span.ok{color:#70e3b3}.camx-maplabel span.ok i{background:var(--green)}
+.camx-maplabel span.off{color:#9eb1cc}.camx-maplabel span.off i{background:#7f93ab}
+.camx-map-sum{display:flex;flex-direction:column;gap:2px;padding:12px 14px 14px}
+.camx-map-sum div{display:flex;align-items:center;gap:12px;padding:9px 6px;border-bottom:1px solid #1f3955}
+.camx-map-sum div:last-child{border-bottom:0}
+.camx-map-sum b{font-family:'Space Grotesk',sans-serif;font-size:20px;min-width:24px}
+.camx-map-sum span{font-size:12.5px;color:#bfd1e4}
+/* Con el mapa al costado, los sitios se apilan antes */
+@media (max-width:1680px){.camx-layout .camx-sites{grid-template-columns:1fr}}
+@media (max-width:1000px){.camx-layout{grid-template-columns:1fr}.camx-side{position:static}.camx-map{height:260px}.camx-map-sum{flex-direction:row;flex-wrap:wrap}.camx-map-sum div{flex:1 1 30%;border-bottom:0;flex-direction:column;align-items:flex-start;gap:4px}}

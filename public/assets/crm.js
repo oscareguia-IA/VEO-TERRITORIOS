@@ -188,16 +188,49 @@ function renderOperacion(){
     <div class="camx-osd camx-osd-bottom"><span class="camx-osd-time" data-cam-clock></span><span class="cam-tools"><span class="camx-live">EN VIVO</span><button type="button" class="cam-btn" data-cam-hd aria-pressed="false" title="Alta definición">HD</button><button type="button" class="cam-btn" data-cam-full title="Pantalla completa" aria-label="Pantalla completa">${icoFull}</button></span></div>
    </div>
   </article>`;
+ // Mapa lateral (fijo): sólo predios en operación; verde = tiene cámaras en vivo, gris = sin video.
+ const norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const ops=(state.data.predios||[]).filter(p=>p.phase==='EN_OPERACION'&&p.lat!=null&&p.lng!=null);
+ const opPins=ops.map(p=>{const txt=norm(`${p.alias} ${p.direccion||''}`);const cams=state.data.cameras.filter(c=>c.match&&txt.includes(c.match));
+  return {id:p.id,lat:+p.lat,lng:+p.lng,name:cams[0]?.site||p.alias,code:p.code,video:cams.length}});
+ const withVideo=opPins.filter(p=>p.video).length;
+ const aside=`<aside class="camx-side"><div class="camx-map-card"><div class="camx-map-head"><span class="page-kicker">UBICACIONES EN OPERACIÓN</span><span class="camx-map-legend"><i class="ok"></i>Con video<i class="off"></i>Sin video</span></div>
+  <div id="camx-map" class="camx-map" data-pins='${E(JSON.stringify(opPins))}' role="img" aria-label="Mapa de ubicaciones en operación: ${withVideo} con video de ${opPins.length}"><div class="camx-map-empty">${opPins.length?'Cargando mapa…':'No hay predios en operación con ubicación.'}</div></div>
+  <div class="camx-map-sum"><div><i class="ok"></i><b>${withVideo}</b><span>${withVideo===1?'Ubicación con video':'Ubicaciones con video'}</span></div><div><i class="off"></i><b>${opPins.length-withVideo}</b><span>Sin video</span></div><div><i class="all"></i><b>${opPins.length}</b><span>En operación</span></div></div></div></aside>`;
  return title('SITIOS EN OPERACIÓN','Cámaras en vivo','Lo que se ve hoy en las pantallas DOOH, directo desde las cámaras de cada sitio.',`<button type="button" class="btn btn-ghost" data-action="operating-list">VER EXPEDIENTES EN OPERACIÓN</button>`)+
  `<div class="camx-kpis">${kpi(icoPin,sites.size,sites.size===1?'Sitio':'Sitios')}${kpi(icoCam,nCams,'Cámaras')}${kpi('<i class="camx-dot"></i>',`<span data-cam-live>0</span>/${nCams}`,'Cámaras en vivo',' data-cam-kpi')}${kpi(icoClock,'<span data-cam-now>--:--:--</span>','<span data-cam-today>Monterrey, NL</span>')}</div>`+
- `<div class="camx-sites">${[...sites].map(([site,cams],i)=>`<section class="camx-site" data-cam-site="${E(site)}">
+ `<div class="camx-layout">${aside}<div class="camx-main"><div class="camx-sites">${[...sites].map(([site,cams],i)=>`<section class="camx-site" data-cam-site="${E(site)}">
    <header class="camx-site-head"><span class="camx-num">${i+1}</span><div class="camx-site-name"><h2>${E(site)}</h2><small>Monterrey, NL · ${cams.length} ${cams.length===1?'cámara':'cámaras'}</small></div>
     <div class="camx-site-meta"><span class="camx-badge" data-cam-site-status><i></i><span>CONECTANDO</span></span><small>Última actualización: <span data-cam-updated>—</span></small></div></header>
    <div class="camx-cams">${cams.map(c=>tile(site,c)).join('')}</div>
-  </section>`).join('')}</div>`+
+  </section>`).join('')}</div></div></div>`+
  `<p class="cam-note">El video se conecta sólo mientras esta vista está abierta y en pantalla, y se pausa al cambiar de pestaña. Cada cámara usa ~0.5 Mbps del enlace Starlink del sitio; «HD» consume más.</p>`;
 }
 
+// Mapa fijo de la vista de cámaras: sin arrastrar, acercar ni clics (sólo muestra dónde están).
+async function initCamMap(){
+ const el=document.getElementById('camx-map');if(!el)return;
+ let pins=[];try{pins=JSON.parse(el.dataset.pins||'[]')}catch(_){}
+ if(!pins.length)return;
+ const key=googleMapsJSKey();
+ if(!key){el.innerHTML='<div class="camx-map-empty">Mapa no disponible.</div>';return}
+ let gm;try{gm=await loadGoogleMapsJS(key)}catch(e){if(el.isConnected)el.innerHTML='<div class="camx-map-empty">No se pudo cargar el mapa.</div>';return}
+ if(!el.isConnected)return;
+ el.innerHTML='';
+ const map=new gm.Map(el,{center:{lat:pins[0].lat,lng:pins[0].lng},zoom:15,mapTypeId:'roadmap',disableDefaultUI:true,gestureHandling:'none',draggable:false,scrollwheel:false,disableDoubleClickZoom:true,keyboardShortcuts:false,clickableIcons:false,
+  styles:[{featureType:'poi.business',stylers:[{visibility:'off'}]},{featureType:'poi',elementType:'labels.icon',stylers:[{visibility:'off'}]}]});
+ const pinSvg=color=>'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 34 44"><path d="M17 1.5C8.4 1.5 1.5 8.3 1.5 16.8 1.5 28.3 17 42.5 17 42.5S32.5 28.3 32.5 16.8C32.5 8.3 25.6 1.5 17 1.5Z" fill="${color}" stroke="#fff" stroke-width="3"/><circle cx="17" cy="16.5" r="5" fill="#fff"/></svg>`);
+ const css=getComputedStyle(document.documentElement),green=(css.getPropertyValue('--green')||'#5ed8aa').trim(),gray='#7f93ab';
+ // Rótulo HTML junto a cada pin (a la izquierda el más occidental, a la derecha los demás, para que no se encimen).
+ class Label extends gm.OverlayView{constructor(pos,html,side){super();this.pos=pos;this.side=side;this.div=document.createElement('div');this.div.className='camx-maplabel '+side;this.div.innerHTML=html}
+  onAdd(){this.getPanes().floatPane.appendChild(this.div)}draw(){const pt=this.getProjection().fromLatLngToDivPixel(this.pos);if(!pt)return;this.div.style.left=pt.x+'px';this.div.style.top=(pt.y-26)+'px'}onRemove(){this.div.remove()}}
+ const bounds=new gm.LatLngBounds();const minLng=Math.min(...pins.map(p=>p.lng));
+ for(const p of pins){const pos=new gm.LatLng(p.lat,p.lng);bounds.extend(pos);
+  new gm.Marker({map,position:pos,clickable:false,title:p.name,icon:{url:pinSvg(p.video?green:gray),scaledSize:new gm.Size(30,39),anchor:new gm.Point(15,38)},zIndex:p.video?2:1});
+  new Label(pos,`<b>${E(p.name.toUpperCase())}</b><span class="${p.video?'ok':'off'}"><i></i>${p.video?`${p.video} ${p.video===1?'cámara':'cámaras'} en vivo`:'Sin video'}</span>`,pins.length>1&&p.lng===minLng?'left':'right').setMap(map)}
+ if(pins.length>1){map.fitBounds(bounds,{top:70,bottom:50,left:150,right:150});gm.event.addListenerOnce(map,'idle',()=>{if(map.getZoom()>16)map.setZoom(16)})}
+ else map.setZoom(15);
+}
 function render(){
  if(!state.data)return;
  window.VEOCamaras?.destroyAll(); // corta el video al cambiar de vista (ahorro de datos Starlink)
@@ -212,7 +245,7 @@ function render(){
  hydrateGoogleMaps();
  if(state.view==='mapa'){fitMobileMap();setTimeout(initMap,70)}
  if(state.view==='reportes')setTimeout(drawReportPreview,30);
- if(state.view==='operacion'&&canMonitor())window.VEOCamaras?.mount(root);
+ if(state.view==='operacion'&&canMonitor()){window.VEOCamaras?.mount(root);initCamMap()}
 }
 // Celular: el mapa va arriba y ocupa todo el alto visible entre la barra superior y el menú inferior.
 function fitMobileMap(){
