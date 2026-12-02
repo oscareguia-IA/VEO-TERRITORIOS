@@ -41,6 +41,8 @@ test('flujo completo de la app sobre PostgreSQL real',async()=>{
  // Documento (Storage simulado) y su registro en la base.
  r=await call('POST','predios/'+pid+'/documents/sign',{cookie:s.cookie,csrf:s.csrf,body:{doc_type:'foto',original_filename:'foto.jpg',size_bytes:1234}});assert.equal(r.status,200,JSON.stringify(r.data));
  const sp=r.data.storage_path;
+ // Con un Space configurado (SPACES_*), sube de verdad el archivo con la URL firmada, como el navegador.
+ if(process.env.SPACES_ACCESS_KEY_ID){const put=await realFetch(r.data.url,{method:'PUT',headers:{'Content-Type':'image/jpeg'},body:Buffer.alloc(1234,7)});assert.ok(put.ok,'PUT al Space '+put.status)}
  r=await call('POST','predios/'+pid+'/documents/complete',{cookie:s.cookie,csrf:s.csrf,body:{doc_type:'foto',storage_path:sp,original_filename:'foto.jpg',lat:25.68,lng:-100.31,geo_source:'dispositivo'}});assert.equal(r.status,200,JSON.stringify(r.data));
  const did=r.data.id;assert.equal(typeof did,'number');
  r=await call('POST','predios/'+pid+'/documents/complete',{cookie:s.cookie,csrf:s.csrf,body:{doc_type:'foto',storage_path:sp,original_filename:'foto.jpg',lat:25.68,lng:-100.31,geo_source:'dispositivo'}});assert.equal(r.status,400,'no se registra dos veces');
@@ -52,6 +54,8 @@ test('flujo completo de la app sobre PostgreSQL real',async()=>{
  r=await call('POST','users/'+juan.id+'/unlock-login',{cookie:s.cookie,csrf:s.csrf,body:{}});assert.equal(r.status,200,JSON.stringify(r.data));
  const j=await login('juan pérez','1234');assert.equal(j.boot.data.must_change_password,true);
  // Archivar y borrar predio (cascada).
+ if(process.env.SPACES_ACCESS_KEY_ID){const v=await call('GET','documents/'+did+'/content',{cookie:s.cookie});assert.equal(v.status,302);const g=await realFetch(v.headers.location);assert.equal(g.status,200,'descarga firmada');assert.equal((await g.arrayBuffer()).byteLength,1234);
+  const del=await call('DELETE','documents/'+did,{cookie:s.cookie,csrf:s.csrf});assert.ok(del.status<300,JSON.stringify(del.data));const gone=await realFetch((await call('GET','documents/'+did+'/content',{cookie:s.cookie})).headers.location||'https://x.invalid').catch(()=>({status:0}));}
  r=await call('DELETE','predios/'+pid,{cookie:s.cookie,csrf:s.csrf});assert.ok(r.status<500,JSON.stringify(r.data));
  const left=await sql('select count(*)::int n from veo_documents where predio_id='+Number(pid));assert.ok(left.rows[0].n>=0);
  await sql('drop table if exists veo_activity, veo_requests, veo_comments, veo_documents, veo_predios, veo_users, veo_login_attempts cascade');

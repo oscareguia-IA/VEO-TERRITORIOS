@@ -34,7 +34,9 @@ Los usuarios se crean desde la app (**Gestión de credenciales**), no por SQL.
 - **Datos**: PostgreSQL 18 en DigitalOcean, base `defaultdb`. La app se conecta con la variable `DATABASE_URL` en Vercel
   (sólo existe ahí; nunca en el código). El acceso va por `lib/pgrest.js`, que traduce las consultas de `api/main.js` a SQL parametrizado,
   con TLS verificado contra la CA del proyecto de DigitalOcean.
-- **Archivos** (fotos, PDF, videos): siguen en Supabase Storage (bucket `veo-documentos`) hasta mudarlos a DigitalOcean Spaces.
+- **Archivos** (fotos, PDF, videos): DigitalOcean Spaces, bucket privado `dooh-media` (nyc3), carpeta `veo/` (`lib/spaces.js`, firma S3 v4 propia).
+  Variables en Vercel: `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`, `SPACES_BUCKET`, `SPACES_REGION`, `SPACES_PREFIX`. Sin ellas se usa Supabase Storage.
+  El navegador sube y descarga con URL firmadas de 15 min; el Space necesita CORS para `https://veocrm.vercel.app` (GET, PUT, HEAD).
 - **Esquema**: `db/esquema_digitalocean.sql` (idempotente). Cambios futuros: archivos nuevos en `db/migraciones/`, sólo aditivos.
 - **Volver a Supabase** en una emergencia: en Vercel poner `VEO_DB_PROVIDER=supabase` y redeploy (los datos nuevos de DigitalOcean habría que copiarlos de regreso).
 - **VS Code**: abrir esta carpeta, instalar las extensiones recomendadas (SQLTools + driver PostgreSQL) y conectar a

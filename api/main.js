@@ -26,8 +26,11 @@ const ensure=(ok,msg,status=400)=>{if(!ok)throw codeError(status,msg)};
 const env=()=>{
  const {SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,VEO_SESSION_SECRET}=process.env;
  const key=String(SUPABASE_SECRET_KEY||SUPABASE_SERVICE_ROLE_KEY||'').trim();
- ensure(SUPABASE_URL&&key&&VEO_SESSION_SECRET&&VEO_SESSION_SECRET.length>=32,'Servidor sin configurar: faltan variables de Supabase o secreto de sesión.',503);
- return {url:SUPABASE_URL.replace(/\/$/,''),key,secret:VEO_SESSION_SECRET};
+ ensure(VEO_SESSION_SECRET&&VEO_SESSION_SECRET.length>=32,'Servidor sin configurar: falta el secreto de sesión.',503);
+ // Supabase sólo es obligatorio si todavía se usa para datos o archivos (con DigitalOcean para ambos, ya no).
+ const needsSupabase=!(require('../lib/pgrest.js').enabled()&&require('../lib/spaces.js').enabled());
+ ensure(!needsSupabase||(SUPABASE_URL&&key),'Servidor sin configurar: faltan variables de Supabase.',503);
+ return {url:String(SUPABASE_URL||'').replace(/\/$/,''),key,secret:VEO_SESSION_SECRET};
 };
 // Las claves sb_secret_* no son JWT; pasan sólo por el encabezado apikey.
 const apiHeaders=()=>{const {key}=env();const headers={'apikey':key,'Accept':'application/json'};if(!key.startsWith('sb_secret_'))headers['Authorization']=`Bearer ${key}`;return headers;};
@@ -160,6 +163,16 @@ async function session(req,res){const token=getCookie(req,COOKIE),sess=token&&de
 function validateOrigin(req){const origin=req.headers.origin;if(origin){const forwarded=req.headers['x-forwarded-host']||req.headers.host;const expected=`https://${forwarded}`;ensure(origin===expected,'Origen de solicitud no permitido.',403)} }
 async function storage(method,path,body=null){const {url}=env();const h=apiHeaders();if(body!==null)h['Content-Type']='application/json';const r=await fetch(url+'/storage/v1/'+path,{method,headers:h,body:body===null?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});const data=await r.json().catch(()=>({}));if(!r.ok){console.error('Storage',r.status,data?.statusCode);throw codeError(502,'No se pudo acceder al almacenamiento privado de archivos.')}return data}
 const encodedPath=p=>p.split('/').map(encodeURIComponent).join('/');
+// Archivos: DigitalOcean Spaces (lib/spaces.js) si está configurado; si no, Supabase Storage como antes.
+// Las rutas (storage_path / thumb_path) son las mismas en ambos: en el Space viven bajo el prefijo SPACES_PREFIX (veo/).
+const spaces=require('../lib/spaces.js');
+const files={
+ async uploadUrl(path){if(spaces.enabled())return spaces.presign('PUT',spaces.objectKey(path),900);const result=await storage('POST',`object/upload/sign/veo-documentos/${encodedPath(path)}`,{});return signedLink(result,path,'upload/sign')},
+ async size(path){if(spaces.enabled()){const r=await spaces.request('HEAD',spaces.objectKey(path));if(r.status===404)return 0;if(!r.ok){console.error('Spaces HEAD',r.status);throw codeError(502,'No se pudo acceder al almacenamiento privado de archivos.')}return Number(r.headers.get('content-length')||0)}
+  const info=await storage('GET',`object/info/veo-documentos/${encodedPath(path)}`);return Number(info?.metadata?.size||info?.size||0)},
+ async downloadUrl(path,seconds=900){if(spaces.enabled())return spaces.presign('GET',spaces.objectKey(path),seconds);const result=await storage('POST',`object/sign/veo-documentos/${encodedPath(path)}`,{expiresIn:seconds});return signedLink(result,path,'sign')},
+ async remove(path){if(spaces.enabled()){const r=await spaces.request('DELETE',spaces.objectKey(path));if(!r.ok&&r.status!==404)throw codeError(502,'No se pudo borrar el archivo.');return}await storage('DELETE',`object/veo-documentos/${encodedPath(path)}`)}
+};
 const signedLink=(data,path,kind)=>{const token=new URL(data.url||data.signedURL||'','https://supabase.invalid').searchParams.get('token');ensure(token,'No fue posible firmar el archivo.',502);return `${env().url}/storage/v1/object/${kind}/veo-documentos/${encodedPath(path)}?token=${encodeURIComponent(token)}`};
 async function validateGeo(id,point){
  const lat=+point.lat,lng=+point.lng;ensure(id>=1&&id<=CORRIDOR_MAX&&Number.isFinite(lat)&&Number.isFinite(lng),'Coordenadas inválidas.');
@@ -293,7 +306,7 @@ async function handle(req,res){
   if(parts.length===2&&method==='DELETE'){
    ensure(isAdm(me),'Sólo ADMIN puede eliminar predios definitivamente.',403);ensureUnlocked(req,me,p);ensure(b.confirmation_code===p.code,'Escribe el ID exacto del predio.');
    const docs=await list('veo_documents',{predio_id:`eq.${pid}`});await remove('veo_predios',pid);
-   let pending=0;for(const d of docs)try{await storage('DELETE',`object/veo-documentos/${encodedPath(d.storage_path)}`)}catch(_){pending++}
+   let pending=0;for(const d of docs)try{await files.remove(d.storage_path)}catch(_){pending++}
    await audit(me,null,'eliminacion_permanente',`Eliminó definitivamente el expediente ${p.code}`);return{ok:true,deleted_code:p.code,files_cleanup_pending:pending};
   }
   if(parts[2]==='comments'&&method==='POST'){ensure(canEdit(me,p),'No puedes comentar.',403);ensureUnlocked(req,me,p);ensure(cleanText(b.body,5000),'Comentario vacío.');await add('veo_comments',{predio_id:pid,user_id:me.id,author:me.display_name,body:cleanText(b.body,5000)});await audit(me,pid,'comentario','Agregó comentario');return{ok:true}}
@@ -302,13 +315,12 @@ async function handle(req,res){
   if(parts[2]==='documents'&&parts[3]==='sign'&&method==='POST'){
    ensure(canEdit(me,p),'Sin permiso para adjuntar.',403);ensureUnlocked(req,me,p);ensure(DOC_TYPES.has(b.doc_type),'Tipo documental no válido.');ensure(Number.isSafeInteger(b.size_bytes)&&b.size_bytes>0&&b.size_bytes<=MAX_FILE,'El archivo debe ser de máximo 45 MB.');
    const filename=standardName(b.doc_type,b.original_filename,[]).replace(/_1(\.|$)/,'$1');const path=`${pid}/${crypto.randomUUID()}-${filename}`;
-   const result=await storage('POST',`object/upload/sign/veo-documentos/${encodedPath(path)}`,{});
-   return {url:signedLink(result,path,'upload/sign'),storage_path:path,filename};
+   return {url:await files.uploadUrl(path),storage_path:path,filename};
   }
   if(parts[2]==='documents'&&parts[3]==='complete'&&method==='POST'){
    ensure(canEdit(me,p),'Sin permiso para adjuntar.',403);ensureUnlocked(req,me,p);ensure(DOC_TYPES.has(b.doc_type)&&typeof b.storage_path==='string'&&b.storage_path.startsWith(`${pid}/`)&&b.storage_path.length<400,'Archivo inválido.');const geo=docGeo(b);
    const exists=await list('veo_documents',{storage_path:`eq.${b.storage_path}`,limit:1});ensure(!exists.length,'Archivo previamente registrado.');
-   const info=await storage('GET',`object/info/veo-documentos/${encodedPath(b.storage_path)}`);const size=Number(info?.metadata?.size||info?.size||0);ensure(size>0&&size<=MAX_FILE,'No se localizó el archivo cargado o supera el límite.');
+   const size=await files.size(b.storage_path);ensure(size>0&&size<=MAX_FILE,'No se localizó el archivo cargado o supera el límite.');
    const prior=await list('veo_documents',{predio_id:`eq.${pid}`,select:'doc_type,original_filename'});
    await add('veo_documents',{predio_id:pid,doc_type:b.doc_type,storage_path:b.storage_path,original_filename:standardName(b.doc_type,b.original_filename,prior),source_filename:cleanText(b.original_filename,180),size_bytes:size,uploaded_by_name:me.display_name,...geo});await audit(me,pid,'documento',`Adjuntó ${b.doc_type}`);const saved=await one('veo_documents',{storage_path:`eq.${b.storage_path}`});return{ok:true,id:saved?.id||null};
   }
@@ -327,16 +339,16 @@ async function handle(req,res){
   if(parts[2]==='content'&&method==='GET'){
    // ?size=thumb → miniatura ligera si existe (mapa). La redirección se guarda 10 min para que el navegador reutilice la imagen.
    const path=req.query?.size==='thumb'&&d.thumb_path?d.thumb_path:d.storage_path;
-   const result=await storage('POST',`object/sign/veo-documentos/${encodedPath(path)}`,{expiresIn:900});res.statusCode=302;res.setHeader('Cache-Control','private, max-age=600');res.setHeader('Location',signedLink(result,path,'sign'));res.end();return null;
+   const link=await files.downloadUrl(path,900);res.statusCode=302;res.setHeader('Cache-Control','private, max-age=600');res.setHeader('Location',link);res.end();return null;
   }
   // Miniatura: la genera el navegador (≤900 KB JPG) al subir la foto o la primera vez que alguien la ve en el mapa.
   if(parts[2]==='thumb'&&method==='POST'&&['sign','complete'].includes(parts[3])){
    ensure(mediaKind(d)==='img','Sólo las fotos llevan miniatura.');if(d.thumb_path)return {ok:true,exists:true};const path=thumbPathFor(d);
-   if(parts[3]==='sign'){const result=await storage('POST',`object/upload/sign/veo-documentos/${encodedPath(path)}`,{});return {url:signedLink(result,path,'upload/sign'),thumb_path:path}}
-   const info=await storage('GET',`object/info/veo-documentos/${encodedPath(path)}`);const size=Number(info?.metadata?.size||info?.size||0);ensure(size>0&&size<=THUMB_MAX,'Miniatura no válida.');
+   if(parts[3]==='sign'){return {url:await files.uploadUrl(path),thumb_path:path}}
+   const size=await files.size(path);ensure(size>0&&size<=THUMB_MAX,'Miniatura no válida.');
    await patch('veo_documents',d.id,{thumb_path:path});return {ok:true};
   }
-  if(parts.length===2&&method==='DELETE'){ensure(canEdit(me,p),'Sin permiso para eliminar documentos.',403);ensureUnlocked(req,me,p);await remove('veo_documents',d.id);try{await storage('DELETE',`object/veo-documentos/${encodedPath(d.storage_path)}`)}catch(_){console.warn('Pendiente de limpieza',d.id)}await audit(me,p.id,'documento','Eliminó documento');return{ok:true}}
+  if(parts.length===2&&method==='DELETE'){ensure(canEdit(me,p),'Sin permiso para eliminar documentos.',403);ensureUnlocked(req,me,p);await remove('veo_documents',d.id);try{await files.remove(d.storage_path)}catch(_){console.warn('Pendiente de limpieza',d.id)}await audit(me,p.id,'documento','Eliminó documento');return{ok:true}}
  }
  throw codeError(404,'Ruta de API no encontrada.');
 }

@@ -637,3 +637,42 @@ test('cámaras: sin variables configuradas no aparecen', async () => {
   const a = await loginAs('ana'); assert.equal(a.boot.data.cameras, undefined);
   assert.equal((await call('GET', 'camera/ruiz-cortines-oriente', { cookie: a.cookie })).status, 503);
 });
+
+// ── Archivos en DigitalOcean Spaces ──────────────────────────────
+test('spaces: subir, verificar tamaño, ver y borrar usan el Space con URL firmadas (sin Supabase Storage)', async () => {
+  resetDb();
+  Object.assign(process.env, { SPACES_ACCESS_KEY_ID: 'DO00PRUEBA', SPACES_SECRET_ACCESS_KEY: 'secreto-prueba', SPACES_BUCKET: 'dooh-media', SPACES_REGION: 'nyc3', SPACES_PREFIX: 'veo/' });
+  const prev = global.fetch, calls = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    if (u.hostname === 'dooh-media.nyc3.digitaloceanspaces.com') {
+      calls.push({ method: opts.method || 'GET', path: decodeURIComponent(u.pathname), auth: (opts.headers || {}).Authorization || '' });
+      return { ok: true, status: 200, headers: new Map([['content-length', '2048']]), text: async () => '' };
+    }
+    if (u.pathname.startsWith('/storage/v1/')) throw new Error('No debe usarse Supabase Storage');
+    return prev(url, opts);
+  };
+  try {
+    const beto = await addUser('beto', 'broker');
+    db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: 'Sitio', broker_id: beto.id, created_by: beto.id, active: true, phase: 'BUSQUEDA_FACTIBILIDAD', corridor_id: 1 });
+    const b = await loginAs('beto');
+    const s = await call('POST', 'predios/1/documents/sign', { ...b, body: { doc_type: 'foto', original_filename: 'foto.jpg', size_bytes: 2048 } });
+    assert.equal(s.status, 200, JSON.stringify(s.data));
+    const up = new URL(s.data.url);
+    assert.equal(up.hostname, 'dooh-media.nyc3.digitaloceanspaces.com');
+    assert.ok(decodeURIComponent(up.pathname).startsWith('/veo/1/'), 'bajo el prefijo veo/');
+    assert.ok(up.searchParams.get('X-Amz-Signature') && up.searchParams.get('X-Amz-Expires') === '900');
+    assert.ok(!s.data.url.includes('secreto-prueba'), 'la llave secreta nunca sale del servidor');
+    const c = await call('POST', 'predios/1/documents/complete', { ...b, body: { doc_type: 'foto', storage_path: s.data.storage_path, original_filename: 'foto.jpg' } });
+    assert.equal(c.status, 200, JSON.stringify(c.data));
+    assert.ok(calls.some(x => x.method === 'HEAD' && x.path === '/veo/' + s.data.storage_path && x.auth.startsWith('AWS4-HMAC-SHA256')));
+    const v = await call('GET', `documents/${c.data.id}/content`, { cookie: b.cookie });
+    assert.equal(v.status, 302); assert.match(v.headers.location, /^https:\/\/dooh-media\.nyc3\.digitaloceanspaces\.com\/veo\/1\/.*X-Amz-Signature=/);
+    const d = await call('DELETE', `documents/${c.data.id}`, { ...b });
+    assert.ok(d.status < 300, JSON.stringify(d.data));
+    assert.ok(calls.some(x => x.method === 'DELETE' && x.path === '/veo/' + s.data.storage_path));
+  } finally {
+    global.fetch = prev;
+    for (const k of ['SPACES_ACCESS_KEY_ID', 'SPACES_SECRET_ACCESS_KEY', 'SPACES_BUCKET', 'SPACES_REGION', 'SPACES_PREFIX']) delete process.env[k];
+  }
+});
