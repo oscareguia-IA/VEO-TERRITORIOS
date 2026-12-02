@@ -16,15 +16,19 @@
   const mediaUrl=m=>'/api/documents/'+encodeURIComponent(m.id)+'/content';
 
   // Visor a pantalla completa dentro de la app: todas las fotos/videos del pin, flechas, deslizar, teclado y ✕ Cerrar.
-  function openLightbox(items,start){
+  function openLightbox(items,start,opts={}){
     if(!items.length)return;let i=Math.max(0,Math.min(items.length-1,start||0));
-    const root=document.createElement('div');root.className='veo-lb';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Fotos del predio');
-    root.innerHTML=`<div class="veo-lb-top"><span class="veo-lb-count"></span><button type="button" class="veo-lb-close" aria-label="Cerrar y volver al mapa">✕ Cerrar</button></div>
+    const root=document.createElement('div');root.className='veo-lb';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label',opts.label||'Fotos del predio');
+    root.innerHTML=`<div class="veo-lb-top"><span class="veo-lb-count"></span><button type="button" class="veo-lb-close" aria-label="${esc(opts.closeLabel||'Cerrar y volver al mapa')}">✕ Cerrar</button></div>
       <div class="veo-lb-stage"></div><p class="veo-lb-cap"></p>
       ${items.length>1?'<button type="button" class="veo-lb-nav prev" aria-label="Anterior">‹</button><button type="button" class="veo-lb-nav next" aria-label="Siguiente">›</button><div class="veo-lb-dots"></div>':''}`;
     const stage=root.querySelector('.veo-lb-stage'),cap=root.querySelector('.veo-lb-cap'),count=root.querySelector('.veo-lb-count'),dots=root.querySelector('.veo-lb-dots');
     const show=n=>{i=(n+items.length)%items.length;const it=items[i];stage.querySelectorAll('video').forEach(v=>v.pause());
+      stage.classList.remove('is-doc');
       if(it.kind==='video'){stage.innerHTML=`<video src="${esc(it.full)}" controls playsinline autoplay></video>`}
+      // Documentos del expediente: PDF dentro de la app; lo que el navegador no puede mostrar, con opción de descargar.
+      else if(it.kind==='pdf'){stage.classList.add('is-doc');stage.innerHTML=`<iframe class="veo-lb-doc" src="${esc(it.full)}" title="${esc(it.name||'Documento')}"></iframe>`}
+      else if(it.kind==='file'){stage.classList.add('is-doc');stage.innerHTML=`<div class="veo-lb-file"><div class="veo-lb-file-ico">▤</div><b>${esc(it.name||'Archivo')}</b><p>Este tipo de archivo no se puede mostrar dentro de VEO.</p><a class="btn btn-primary" href="${esc(it.full)}" target="_blank" rel="noopener">⤓ DESCARGAR ARCHIVO</a></div>`}
       else{stage.innerHTML=`<img alt="${esc(it.alt||'Foto del predio')}" src="${esc(it.thumb||it.full)}">`;const im=stage.querySelector('img');
         if(it.thumb&&it.thumb!==it.full){stage.classList.add('is-loading');const big=new Image();big.onload=()=>{if(im.isConnected){im.src=it.full;stage.classList.remove('is-loading')}};big.onerror=()=>stage.classList.remove('is-loading');big.src=it.full}}
       cap.textContent=it.cap||'';count.textContent=items.length>1?`${i+1} / ${items.length}`:'';

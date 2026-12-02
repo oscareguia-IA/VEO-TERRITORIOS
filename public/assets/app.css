@@ -1623,3 +1623,11 @@ i.all{background:var(--cyan)}
 .camx-kpi-3 small{font-size:13px}
 @media (max-width:900px){.camx-kpi b{font-size:26px}.camx-kpi small{font-size:13px;white-space:normal}}
 @media (max-width:520px){.camx-kpi{min-height:76px;padding:10px 12px;gap:10px}.camx-kpi b{font-size:23px}.camx-kpi small{font-size:12px}}
+/* Visor de documentos del expediente (PDF y archivos) */
+.veo-lb-stage.is-doc{padding:64px 24px 8px}
+.veo-lb-doc{width:min(1100px,100%);height:100%;border:0;border-radius:12px;background:#fff;box-shadow:0 20px 60px #000a}
+.veo-lb-file{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;background:#0e223d;border:1px solid #2a4969;border-radius:18px;padding:34px 30px;max-width:420px;color:#dbe8f2}
+.veo-lb-file-ico{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;background:#16355a;color:var(--cyan);font-size:30px}
+.veo-lb-file b{font-size:16px;word-break:break-all}
+.veo-lb-file p{margin:0;color:#8ca7bd;font-size:13px}
+@media (max-width:720px){.veo-lb-stage.is-doc{padding:60px 6px 70px}.veo-lb-doc{border-radius:8px}}
