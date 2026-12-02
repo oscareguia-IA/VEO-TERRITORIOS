@@ -1581,3 +1581,28 @@ i.all{background:var(--cyan)}
  .camx-main,.camx-sites{height:100%}
  .camx-sites{align-items:stretch}
 }
+/* Indicadores superiores de Cámaras en vivo: el doble de grandes, con los colores de las fases del inicio */
+.camx-kpis{gap:18px;margin:6px 0 24px}
+.camx-kpi{position:relative;overflow:hidden;gap:22px;padding:28px 30px;min-height:150px;border-radius:20px;border-width:1.5px;isolation:isolate;transition:transform .18s,box-shadow .18s}
+.camx-kpi:hover{transform:translateY(-2px);box-shadow:0 16px 36px #0006}
+.camx-kpi:after{content:'';position:absolute;right:-40px;top:-50px;width:170px;height:170px;border-radius:50%;border:22px solid #ffffff0d;z-index:-1}
+.camx-kpi-ico{width:76px;height:76px;border-radius:20px;background:#ffffff14;border:1px solid #ffffff1f;color:#fff;box-shadow:inset 0 1px 0 #ffffff1a}
+.camx-kpi-ico svg{width:40px;height:40px;stroke-width:1.6}
+.camx-kpi b{font-size:clamp(38px,3.2vw,54px);letter-spacing:-1.5px;line-height:1;color:#fff}
+.camx-kpi small{font-size:clamp(15px,1.15vw,20px);font-weight:700;letter-spacing:.2px;margin-top:8px;color:#e1ecf6;white-space:nowrap}
+.camx-kpi .camx-dot{width:28px;height:28px}
+.camx-kpi-1{background:linear-gradient(115deg,#124951,#103b46 65%,#11313d);border-color:#288e9a;box-shadow:inset 5px 0 #2ed3df}
+.camx-kpi-1 .camx-kpi-ico{color:#7beef6}
+.camx-kpi-2{background:linear-gradient(115deg,#45336c,#362a57 65%,#2c2847);border-color:#8567be;box-shadow:inset 5px 0 #b18aff}
+.camx-kpi-2 .camx-kpi-ico{color:#d4bdff}
+.camx-kpi-5{background:linear-gradient(115deg,#175343,#134436 65%,#12362f);border-color:#2f9c78;box-shadow:inset 5px 0 #3ddc97}
+.camx-kpi-3{background:linear-gradient(115deg,#64431d,#51371e 65%,#3e3124);border-color:#af8240;box-shadow:inset 5px 0 #ffc06d}
+.camx-kpi-3 .camx-kpi-ico{color:#ffd59a}
+.camx-kpi-3 b{font-variant-numeric:tabular-nums}
+.camx-kpi:hover.camx-kpi-1{box-shadow:inset 5px 0 #2ed3df,0 16px 36px #0006}
+.camx-kpi:hover.camx-kpi-2{box-shadow:inset 5px 0 #b18aff,0 16px 36px #0006}
+.camx-kpi:hover.camx-kpi-5{box-shadow:inset 5px 0 #3ddc97,0 16px 36px #0006}
+.camx-kpi:hover.camx-kpi-3{box-shadow:inset 5px 0 #ffc06d,0 16px 36px #0006}
+@media (max-width:1400px){.camx-kpi{padding:22px;gap:16px;min-height:124px}.camx-kpi-ico{width:60px;height:60px;border-radius:16px}.camx-kpi-ico svg{width:32px;height:32px}.camx-kpi .camx-dot{width:22px;height:22px}}
+@media (max-width:900px){.camx-kpi b{font-size:34px}.camx-kpi small{font-size:14px;white-space:normal}}
+@media (max-width:520px){.camx-kpis{gap:10px}.camx-kpi{padding:16px;gap:12px;min-height:104px;border-radius:16px}.camx-kpi-ico{width:46px;height:46px;border-radius:13px}.camx-kpi-ico svg{width:24px;height:24px}.camx-kpi b{font-size:27px}.camx-kpi small{font-size:12px}.camx-kpi .camx-dot{width:16px;height:16px}}

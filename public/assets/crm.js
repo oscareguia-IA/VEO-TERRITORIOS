@@ -179,7 +179,7 @@ function renderOperacion(){
  const icoFull=svg('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>');
  const icoClock=svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>');
  const nCams=state.data.cameras.length;
- const kpi=(ico,val,lbl,attr='')=>`<div class="camx-kpi"${attr}><span class="camx-kpi-ico">${ico}</span><span><b>${val}</b><small>${lbl}</small></span></div>`;
+ const kpi=(ico,val,lbl,attr='',tone='')=>`<div class="camx-kpi${tone?' camx-kpi-'+tone:''}"${attr}><span class="camx-kpi-ico">${ico}</span><span><b>${val}</b><small>${lbl}</small></span></div>`;
  // Datos de cada pantalla. Hoy no hay fuente: se dejan los campos listos. Para llenarlos en el futuro, el servidor
  // agrega a cada cámara de bootstrap `info:{clientes:[…], brillo:0-100, player:{estado,detalle}, procesador:{estado,detalle}, consumo:{kw,kwh_dia}}`.
  const pend='<span class="camx-pend">Por conectar</span>';
@@ -209,7 +209,7 @@ function renderOperacion(){
   <div id="camx-map" class="camx-map" data-pins='${E(JSON.stringify(opPins))}' role="img" aria-label="Mapa de ubicaciones en operación: ${withVideo} con video de ${opPins.length}"><div class="camx-map-empty">${opPins.length?'Cargando mapa…':'No hay predios en operación con ubicación.'}</div></div>
   <div class="camx-map-sum"><div><i class="ok"></i><b>${withVideo}</b><span>${withVideo===1?'Ubicación con video':'Ubicaciones con video'}</span></div><div><i class="off"></i><b>${opPins.length-withVideo}</b><span>Sin video</span></div><div><i class="all"></i><b>${opPins.length}</b><span>En operación</span></div></div></div></aside>`;
  return title('SITIOS EN OPERACIÓN','Cámaras en vivo','Lo que se ve hoy en las pantallas DOOH, directo desde las cámaras de cada sitio.',`<button type="button" class="btn btn-ghost" data-action="operating-list">VER EXPEDIENTES EN OPERACIÓN</button>`)+
- `<div class="camx-kpis">${kpi(icoPin,sites.size,sites.size===1?'Sitio':'Sitios')}${kpi(icoCam,nCams,nCams===1?'Pantalla':'Pantallas')}${kpi('<i class="camx-dot"></i>',`<span data-cam-live>0</span>/${nCams}`,'Cámaras en vivo',' data-cam-kpi')}${kpi(icoClock,'<span data-cam-now>--:--:--</span>','<span data-cam-today>Monterrey, NL</span>')}</div>`+
+ `<div class="camx-kpis">${kpi(icoPin,sites.size,sites.size===1?'Sitio':'Sitios','','1')}${kpi(icoCam,nCams,nCams===1?'Pantalla':'Pantallas','','2')}${kpi('<i class="camx-dot"></i>',`<span data-cam-live>0</span>/${nCams}`,'Cámaras en vivo',' data-cam-kpi','5')}${kpi(icoClock,'<span data-cam-now>--:--:--</span>','<span data-cam-today>Monterrey, NL</span>','','3')}</div>`+
  `<div class="camx-layout">${aside}<div class="camx-main"><div class="camx-sites">${[...sites].map(([site,cams],i)=>`<section class="camx-site" data-cam-site="${E(site)}">
    <header class="camx-site-head"><span class="camx-num">${i+1}</span><div class="camx-site-name"><h2>${E(site)}</h2><small>Monterrey, NL · ${cams.length} ${cams.length===1?'pantalla':'pantallas'}</small></div>
     <div class="camx-site-meta"><span class="camx-badge" data-cam-site-status><i></i><span>CONECTANDO</span></span><small>Última actualización: <span data-cam-updated>—</span></small></div></header>
