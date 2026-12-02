@@ -1439,30 +1439,77 @@ body.veo-lb-open{overflow:hidden}
 @-webkit-keyframes logo-glow{0%,100%{-webkit-filter:drop-shadow(0 10px 18px rgba(251,57,117,.18));filter:drop-shadow(0 10px 18px rgba(251,57,117,.18))}12%{-webkit-filter:drop-shadow(0 0 26px rgba(255,70,120,.85)) brightness(1.2);filter:drop-shadow(0 0 26px rgba(255,70,120,.85)) brightness(1.2)}60%{-webkit-filter:drop-shadow(0 18px 30px rgba(251,57,117,.45));filter:drop-shadow(0 18px 30px rgba(251,57,117,.45))}}
 @keyframes logo-glow{0%,100%{filter:drop-shadow(0 10px 18px rgba(251,57,117,.18))}12%{filter:drop-shadow(0 0 26px rgba(255,70,120,.85)) brightness(1.2)}60%{filter:drop-shadow(0 18px 30px rgba(251,57,117,.45))}}
 @media (prefers-reduced-motion:reduce){.auth-card .logo-anim{-webkit-animation:none;animation:none}.auth-card .logo-anim .login-logo{-webkit-animation:logo-glow 3.2s ease-in-out infinite;animation:logo-glow 3.2s ease-in-out infinite}}
-/* Cámaras Hikvision en vivo */
-.cam-note{color:#8ca7bd;font-size:12px;margin:-8px 0 18px;line-height:1.6}
-.cam-site{margin:0 0 26px}
-.cam-site-h{font-family:'Space Grotesk',sans-serif;font-size:17px;margin:0 0 12px;display:flex;align-items:center;gap:10px;letter-spacing:-.2px}
-.cam-live-dot{width:9px;height:9px;border-radius:50%;background:#ff4d6d;box-shadow:0 0 0 0 #ff4d6d99;animation:cam-pulse 1.8s ease-out infinite}
-@keyframes cam-pulse{0%{box-shadow:0 0 0 0 #ff4d6d99}80%,100%{box-shadow:0 0 0 9px #ff4d6d00}}
-.cam-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.cam-tile{position:relative;aspect-ratio:16/9;background:#000;border:1px solid #27425f;border-radius:16px;overflow:hidden;isolation:isolate}
+/* Cámaras Hikvision en vivo · vista por sitio (paleta VEO) */
+.cam-note{color:#8ca7bd;font-size:12px;margin:18px 0 0;line-height:1.6}
+/* Indicadores superiores */
+.camx-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:4px 0 20px}
+.camx-kpi{display:flex;align-items:center;gap:14px;background:#102440;border:1px solid #243f5c;border-radius:16px;padding:16px 18px;min-width:0}
+.camx-kpi-ico{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;background:#16355a;color:var(--cyan)}
+.camx-kpi-ico svg{width:22px;height:22px}
+.camx-kpi b{display:block;font-family:'Space Grotesk',sans-serif;font-size:26px;line-height:1.05;letter-spacing:-.5px;white-space:nowrap}
+.camx-kpi small{display:block;font-size:11px;color:#9eb3c9;font-weight:700;letter-spacing:.3px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.camx-dot{width:14px;height:14px;border-radius:50%;background:#5a7290;display:block}
+.camx-kpi[data-tone="ok"] .camx-dot{background:var(--green);box-shadow:0 0 0 5px #5ed8aa2e}
+.camx-kpi[data-tone="warn"] .camx-dot{background:var(--amber);box-shadow:0 0 0 5px #ffbd732e}
+.camx-kpi[data-tone="wait"] .camx-dot{background:var(--cyan);box-shadow:0 0 0 5px #20d8e92a;animation:cam-pulse-c 1.6s ease-out infinite}
+@keyframes cam-pulse-c{0%{box-shadow:0 0 0 0 #20d8e966}80%,100%{box-shadow:0 0 0 9px #20d8e900}}
+/* Tarjeta de sitio */
+.camx-sites{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.camx-site{position:relative;background:#0e223d;border:1px solid #233f5d;border-radius:19px;padding:20px;overflow:hidden;min-width:0}
+.camx-site:before{content:'';position:absolute;left:0;top:0;width:180px;height:3px;background:linear-gradient(90deg,var(--pink),var(--cyan),var(--purple))}
+.camx-site-head{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.camx-num{width:42px;height:42px;flex:none;border-radius:50%;display:grid;place-items:center;font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:18px;color:#fff;background:linear-gradient(135deg,#fa3979,#ff5274);box-shadow:0 7px 22px #ff32742b}
+.camx-site-name{min-width:0;flex:1}
+.camx-site-name h2{margin:0;font-family:'Space Grotesk',sans-serif;font-size:clamp(19px,1.7vw,25px);letter-spacing:-.6px;line-height:1.15}
+.camx-site-name small{display:block;color:#8ca7bd;font-size:12px;margin-top:3px}
+.camx-site-meta{display:flex;flex-direction:column;align-items:flex-end;gap:6px;text-align:right}
+.camx-site-meta small{color:#7c97b2;font-size:10.5px;white-space:nowrap}
+.camx-badge{display:inline-flex;align-items:center;gap:7px;border-radius:9px;padding:7px 12px;font-size:10.5px;font-weight:900;letter-spacing:1px;border:1px solid #365371;color:#a7d3ed;background:#132c49;white-space:nowrap}
+.camx-badge i,.camx-pill i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+.camx-badge[data-tone="ok"]{color:#70e3b3;border-color:#3b685e;background:#123a3a}
+.camx-badge[data-tone="warn"]{color:#ffd18d;border-color:#645342;background:#2f2d35}
+.camx-badge[data-tone="bad"]{color:#ff6399;border-color:#653c65;background:#2a1a33}
+.camx-badge[data-tone="wait"] i{animation:cam-blink 1.2s ease-in-out infinite}
+@keyframes cam-blink{50%{opacity:.25}}
+/* Cámara */
+.camx-cams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.camx-cam{background:#122a49;border:1px solid #294560;border-radius:15px;padding:12px;min-width:0}
+.camx-cam-head{display:flex;align-items:center;gap:9px;margin:0 2px 10px}
+.camx-cam-ico{width:28px;height:28px;flex:none;border-radius:8px;display:grid;place-items:center;background:#1c3d63;color:var(--cyan)}
+.camx-cam-ico svg{width:16px;height:16px}
+.camx-cam-head h3{margin:0;font-size:14px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.camx-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:40px;border:1px solid #365371;color:#a7d3ed;font-size:10px;font-weight:800;white-space:nowrap}
+.camx-pill[data-tone="ok"]{color:#70e3b3;border-color:#3b685e}
+.camx-pill[data-tone="bad"]{color:#ff6399;border-color:#653c65}
+.camx-pill[data-tone="pause"]{color:#9eb1cc;border-color:#36506b}
+.camx-pill[data-tone="wait"] i{animation:cam-blink 1.2s ease-in-out infinite}
+/* Video con rótulos tipo monitor */
+.cam-tile{position:relative;aspect-ratio:16/9;background:#03080f;border:1px solid #27425f;border-radius:11px;overflow:hidden;isolation:isolate}
 .cam-tile:fullscreen{border-radius:0;border:0}
 .cam-video,.cam-player{position:absolute;inset:0;width:100%;height:100%}
 .cam-video canvas,.cam-video video{width:100%!important;height:100%!important;object-fit:cover}
-.cam-overlay{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#cbd5e1;font-size:12px;text-align:center;padding:16px;background:radial-gradient(circle at 50% 45%,#10223a,#05101d)}
+.cam-overlay{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#cbd5e1;font-size:12px;text-align:center;padding:34px 16px;background:radial-gradient(circle at 50% 45%,#10223a,#05101d)}
 .cam-overlay[hidden]{display:none}
 .cam-overlay.is-error{background:#170d16}
 .cam-err{color:#ff9bb0;max-width:420px;line-height:1.5}
 .cam-det{display:block;margin-top:6px;color:#8ca7bd;font-size:11px}
 .cam-spin{width:26px;height:26px;border-radius:50%;border:3px solid #2b4d6e;border-top-color:var(--cyan);animation:cam-rot .9s linear infinite}
 @keyframes cam-rot{to{transform:rotate(360deg)}}
-.cam-bar{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:linear-gradient(0deg,#000c,#0000);pointer-events:none}
-.cam-name{font-size:12px;font-weight:800;letter-spacing:.4px;color:#fff;text-shadow:0 1px 3px #000}
-.cam-tile[data-state="playing"] .cam-name:before{content:'● EN VIVO  ';color:#ff4d6d;font-size:10px;letter-spacing:1px}
-.cam-tools{display:flex;gap:6px;pointer-events:auto}
-.cam-btn{border:1px solid #ffffff40;background:#0009;color:#fff;border-radius:8px;height:30px;min-width:34px;padding:0 8px;font-size:11px;font-weight:900;display:grid;place-items:center}
-.cam-btn svg{width:16px;height:16px}
+.camx-osd{position:absolute;left:0;right:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;pointer-events:none;font-family:'Space Grotesk',ui-monospace,monospace;font-size:10.5px;letter-spacing:.6px;color:#e8f2ff;text-shadow:0 1px 3px #000}
+.camx-osd-top{top:0;background:linear-gradient(180deg,#000a,#0000)}
+.camx-osd-bottom{bottom:0;background:linear-gradient(0deg,#000b,#0000)}
+.camx-osd-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.camx-rec{display:none;align-items:center;gap:5px;color:var(--pink);font-weight:900}
+.camx-rec i{width:7px;height:7px;border-radius:50%;background:var(--pink);animation:cam-blink 1.4s ease-in-out infinite}
+.cam-tile[data-state="playing"] .camx-rec{display:inline-flex}
+.camx-osd-time{font-variant-numeric:tabular-nums}
+.cam-tools{display:flex;align-items:center;gap:6px;pointer-events:auto}
+.camx-live{display:none;padding:3px 8px;border-radius:6px;border:1px solid #5ed8aa99;color:#70e3b3;background:#0b2a2a;font-size:10px;font-weight:900;letter-spacing:1px}
+.cam-tile[data-state="playing"] .camx-live{display:inline-block}
+.cam-btn{border:1px solid #ffffff40;background:#0009;color:#fff;border-radius:8px;height:28px;min-width:32px;padding:0 8px;font-size:10.5px;font-weight:900;display:grid;place-items:center}
+.cam-btn svg{width:15px;height:15px}
 .cam-btn.active{background:var(--cyan);color:#05202c;border-color:transparent}
-@media (max-width:720px){.cam-grid{grid-template-columns:1fr}.cam-btn{height:36px;min-width:40px}}
-@media (prefers-reduced-motion:reduce){.cam-live-dot,.cam-spin{animation:none}}
+@media (max-width:1280px){.camx-sites{grid-template-columns:1fr}}
+@media (max-width:900px){.camx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){.camx-site{padding:14px}.camx-cams{grid-template-columns:1fr}.camx-site-head{flex-wrap:wrap}.camx-site-meta{width:100%;flex-direction:row;justify-content:space-between;align-items:center}.cam-btn{height:36px;min-width:40px}.camx-kpi{padding:12px}.camx-kpi b{font-size:21px}}
+@media (prefers-reduced-motion:reduce){.camx-dot,.cam-spin,.camx-rec i,.camx-badge i,.camx-pill i{animation:none!important}}

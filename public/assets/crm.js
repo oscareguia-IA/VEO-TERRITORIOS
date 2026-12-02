@@ -173,11 +173,31 @@ const canMonitor=()=>isAdmin()&&!!state.data?.cameras?.length;
 function renderOperacion(){
  if(!canMonitor())return title('ACCESO RESTRINGIDO','Cámaras en vivo','Disponible sólo para Administración.');
  const sites=new Map();for(const c of state.data.cameras){if(!sites.has(c.site))sites.set(c.site,[]);sites.get(c.site).push(c)}
- const ico='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg>';
+ const svg=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+ const icoCam=svg('<path d="M3 7h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3z"/><path d="m16 10 5-3v10l-5-3"/>');
+ const icoPin=svg('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>');
+ const icoFull=svg('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>');
+ const icoClock=svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>');
+ const nCams=state.data.cameras.length;
+ const kpi=(ico,val,lbl,attr='')=>`<div class="camx-kpi"${attr}><span class="camx-kpi-ico">${ico}</span><span><b>${val}</b><small>${lbl}</small></span></div>`;
+ const tile=(site,c)=>`<article class="camx-cam" data-cam-card="${E(c.id)}">
+   <header class="camx-cam-head"><span class="camx-cam-ico">${icoCam}</span><h3>${E(c.view)}</h3><span class="camx-pill" data-cam-status="${E(c.id)}"><i></i><span>Esperando</span></span></header>
+   <div class="cam-tile" data-cam="${E(c.id)}" data-quality="sub" data-state="idle">
+    <div class="cam-video"></div><div class="cam-overlay">Esperando…</div>
+    <div class="camx-osd camx-osd-top"><span class="camx-osd-name">${E(site.toUpperCase())} · ${E(c.view.toUpperCase())}</span><span class="camx-rec"><i></i>REC</span></div>
+    <div class="camx-osd camx-osd-bottom"><span class="camx-osd-time" data-cam-clock></span><span class="cam-tools"><span class="camx-live">EN VIVO</span><button type="button" class="cam-btn" data-cam-hd aria-pressed="false" title="Alta definición">HD</button><button type="button" class="cam-btn" data-cam-full title="Pantalla completa" aria-label="Pantalla completa">${icoFull}</button></span></div>
+   </div>
+  </article>`;
  return title('SITIOS EN OPERACIÓN','Cámaras en vivo','Lo que se ve hoy en las pantallas DOOH, directo desde las cámaras de cada sitio.',`<button type="button" class="btn btn-ghost" data-action="operating-list">VER EXPEDIENTES EN OPERACIÓN</button>`)+
- `<p class="cam-note">El video se conecta sólo mientras esta vista está abierta y en pantalla. Cada cámara usa ~0.5 Mbps del enlace Starlink del sitio; «HD» consume más.</p>`+
- [...sites].map(([site,cams])=>`<section class="cam-site"><h2 class="cam-site-h"><i class="cam-live-dot"></i>${E(site)}</h2><div class="cam-grid">${cams.map(c=>`<article class="cam-tile" data-cam="${E(c.id)}" data-quality="sub" data-state="idle"><div class="cam-video"></div><div class="cam-overlay">Esperando…</div><div class="cam-bar"><span class="cam-name">${E(c.view)}</span><span class="cam-tools"><button type="button" class="cam-btn" data-cam-hd aria-pressed="false" title="Alta definición">HD</button><button type="button" class="cam-btn" data-cam-full title="Pantalla completa" aria-label="Pantalla completa">${ico}</button></span></div></article>`).join('')}</div></section>`).join('');
+ `<div class="camx-kpis">${kpi(icoPin,sites.size,sites.size===1?'Sitio':'Sitios')}${kpi(icoCam,nCams,'Cámaras')}${kpi('<i class="camx-dot"></i>',`<span data-cam-live>0</span>/${nCams}`,'Cámaras en vivo',' data-cam-kpi')}${kpi(icoClock,'<span data-cam-now>--:--:--</span>','<span data-cam-today>Monterrey, NL</span>')}</div>`+
+ `<div class="camx-sites">${[...sites].map(([site,cams],i)=>`<section class="camx-site" data-cam-site="${E(site)}">
+   <header class="camx-site-head"><span class="camx-num">${i+1}</span><div class="camx-site-name"><h2>${E(site)}</h2><small>Monterrey, NL · ${cams.length} ${cams.length===1?'cámara':'cámaras'}</small></div>
+    <div class="camx-site-meta"><span class="camx-badge" data-cam-site-status><i></i><span>CONECTANDO</span></span><small>Última actualización: <span data-cam-updated>—</span></small></div></header>
+   <div class="camx-cams">${cams.map(c=>tile(site,c)).join('')}</div>
+  </section>`).join('')}</div>`+
+ `<p class="cam-note">El video se conecta sólo mientras esta vista está abierta y en pantalla, y se pausa al cambiar de pestaña. Cada cámara usa ~0.5 Mbps del enlace Starlink del sitio; «HD» consume más.</p>`;
 }
+
 function render(){
  if(!state.data)return;
  window.VEOCamaras?.destroyAll(); // corta el video al cambiar de vista (ahorro de datos Starlink)

@@ -29,12 +29,33 @@
    s.onerror=()=>{libPromise=null;s.remove();ko(new Error('no se pudo descargar el reproductor'))};document.head.appendChild(s)});
   return libPromise;
  }
- const ctrls=new Set();let observer=null;
+ const ctrls=new Set();let observer=null,clockTimer=null,scope=document;
+ // Indicadores de la vista: estado por cámara, estado del sitio, cámaras en vivo y reloj (hora de Monterrey).
+ const LABEL={idle:'Esperando',loading:'Conectando',connecting:'Conectando',playing:'En vivo',paused:'En pausa',error:'Sin señal'};
+ const TONE={idle:'wait',loading:'wait',connecting:'wait',playing:'ok',paused:'pause',error:'bad'};
+ const fmt=new Intl.DateTimeFormat('es-MX',{timeZone:'America/Monterrey',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ const parts=d=>Object.fromEntries(fmt.formatToParts(d).map(p=>[p.type,p.value]));
+ const stamp=d=>{const p=parts(d);return `${p.day}-${p.month}-${p.year} ${p.hour}:${p.minute}:${p.second}`};
+ const hm=d=>{const p=parts(d);return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`};
+ function summary(){
+  let live=0,total=0;const sites=new Map();
+  scope.querySelectorAll('.cam-tile[data-cam]').forEach(t=>{const st=t.dataset.state||'idle';total++;if(st==='playing')live++;
+   const pill=scope.querySelector(`[data-cam-status="${t.dataset.cam}"]`);if(pill){pill.dataset.tone=TONE[st]||'wait';pill.lastElementChild.textContent=LABEL[st]||st}
+   const site=t.closest('[data-cam-site]');if(site){if(!sites.has(site))sites.set(site,[]);sites.get(site).push(st)}});
+  for(const [site,sts] of sites){const b=site.querySelector('[data-cam-site-status]');if(!b)continue;
+   const ok=sts.filter(x=>x==='playing').length,bad=sts.filter(x=>x==='error').length;
+   const [tone,txt]=ok===sts.length?['ok','OPERACIÓN NORMAL']:bad===sts.length?['bad','SIN SEÑAL']:bad?['warn','SEÑAL PARCIAL']:sts.every(x=>x==='paused')?['pause','EN PAUSA']:['wait','CONECTANDO'];
+   if(b.dataset.tone!==tone){b.dataset.tone=tone;b.lastElementChild.textContent=txt;const u=site.querySelector('[data-cam-updated]');if(u)u.textContent=hm(new Date())}}
+  const n=scope.querySelector('[data-cam-live]');if(n)n.textContent=live;
+  const k=scope.querySelector('[data-cam-kpi]');if(k)k.dataset.tone=live===total&&total?'ok':live?'warn':'wait';
+ }
+ function tick(){const d=new Date(),s=stamp(d);scope.querySelectorAll('[data-cam-clock]').forEach(e=>e.textContent=s);
+  const now=scope.querySelector('[data-cam-now]');if(now)now.textContent=s.slice(11);const td=scope.querySelector('[data-cam-today]');if(td)td.textContent=s.slice(0,10).replace(/-/g,'/')+' · Monterrey'}
  function Tile(tile){
   const id=tile.dataset.cam,box=tile.querySelector('.cam-video'),ov=tile.querySelector('.cam-overlay');
   let run=0,player=null,timers=[],ro=null,state='idle',visible=false;
   const show=(html,cls)=>{ov.innerHTML=html;ov.className='cam-overlay'+(cls?' '+cls:'');ov.hidden=!html};
-  const setState=s=>{state=s;tile.dataset.state=s};
+  const setState=s=>{state=s;tile.dataset.state=s;summary()};
   function stop(next='idle'){
    run++;timers.forEach(clearTimeout);timers=[];if(ro){ro.disconnect();ro=null}
    const p=player;player=null;if(p){try{const r=p.destroy();if(r&&r.catch)r.catch(()=>{})}catch(_){}} // corta WebSocket y decodificador
@@ -90,15 +111,17 @@
   return c;
  }
  function onVisibility(){for(const c of ctrls){if(document.visibilityState==='hidden')c.pause();else c.resume()}}
- function destroyAll(){for(const c of ctrls)c.destroy();ctrls.clear();if(observer){observer.disconnect();observer=null}document.removeEventListener('visibilitychange',onVisibility)}
+ function destroyAll(){if(clockTimer){clearInterval(clockTimer);clockTimer=null}for(const c of ctrls)c.destroy();ctrls.clear();if(observer){observer.disconnect();observer=null}document.removeEventListener('visibilitychange',onVisibility)}
  function mount(root){
   destroyAll();
-  const tiles=[...(root||document).querySelectorAll('.cam-tile[data-cam]')];if(!tiles.length)return;
+  scope=root||document;const tiles=[...scope.querySelectorAll('.cam-tile[data-cam]')];if(!tiles.length)return;
+  tick();clockTimer=setInterval(tick,1000);
   const byEl=new Map();
   for(const t of tiles){const c=Tile(t);ctrls.add(c);byEl.set(t,c)}
   if('IntersectionObserver' in window){observer=new IntersectionObserver(es=>{for(const e of es)byEl.get(e.target)?.setVisible(e.isIntersecting)},{threshold:0.15});tiles.forEach(t=>observer.observe(t))}
   else for(const c of ctrls)c.setVisible(true);
   document.addEventListener('visibilitychange',onVisibility);
+  summary();
  }
  window.VEOCamaras={mount,destroyAll};
 })();
