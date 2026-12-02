@@ -171,7 +171,7 @@ function renderNav(){
 document.addEventListener('veo-install-ready',()=>{if(state.data&&(state.view||'dashboard')==='dashboard')render()});
 // Cámaras Hikvision en vivo de los sitios en operación. Administrador, DG y Supervisor: el servidor
 // entrega la lista únicamente a esos roles y valida el rol en cada solicitud de video.
-const canMonitor=()=>['admin','dg','supervisor'].includes(state.user?.role)&&!!state.data?.cameras?.length;
+const canMonitor=()=>['admin','dg','supervisor','tecnico'].includes(state.user?.role)&&!!state.data?.cameras?.length;
 // Pauta de Navori del día en curso (VENTA / FILLER) de una pantalla: cliente, spots y slots de 10 s.
 function pautaHtml(p,tone){
  const nf=n=>Number(n||0).toLocaleString('es-MX');const rows=(p&&p[tone])||[];

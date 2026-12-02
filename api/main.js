@@ -21,7 +21,7 @@ const ROLES=new Set(['admin','dg','supervisor','broker','legal','tecnico']);
 // DG (Dirección General) tiene exactamente los mismos privilegios que el administrador.
 const ADMIN_ROLES=['admin','dg'];const isAdm=u=>ADMIN_ROLES.includes(u?.role);
 // «Sitios espectaculares en operación» (cámaras en vivo, pauta de Navori y Dashboard de venta): Administrador, DG y Supervisor.
-const OPERACION_ROLES=['admin','dg','supervisor'];const canOperacion=u=>OPERACION_ROLES.includes(u?.role)&&!u?.must_change_password;
+const OPERACION_ROLES=['admin','dg','supervisor','tecnico'];const canOperacion=u=>OPERACION_ROLES.includes(u?.role)&&!u?.must_change_password;
 const COOKIE='veo_sesion', SECONDS=7*24*60*60, IDLE_MS=15*60*1000, MAX_FILE=45*1024*1024;
 const codeError=(status,detail)=>Object.assign(new Error(detail),{status});
 const ensure=(ok,msg,status=400)=>{if(!ok)throw codeError(status,msg)};
@@ -197,7 +197,7 @@ async function handle(req,res){
  // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.
  // Va antes del CSRF porque lo llaman las páginas del dashboard; exige sesión de Admin/DG y el origen ya se validó.
  if(parts[0]==='venta'){
-  ensure(canOperacion(me),'El Dashboard de venta sólo está disponible para Administración y Supervisión.',403);
+  ensure(canOperacion(me),'El Dashboard de venta sólo está disponible para Administración, Supervisión y Técnico.',403);
   ensure(ventadash.configured(),'El Dashboard de venta no está configurado en el servidor.',503);
   if(parts.length===1&&method==='GET'){const html=await ventadash.page();res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.end(html);return}
   ensure(parts[1]==='api'&&['GET','PUT'].includes(method),'Ruta no permitida.',404);
@@ -207,7 +207,7 @@ async function handle(req,res){
  // Intermediario REST de EZVIZ para el reproductor de cámaras (va antes del CSRF: lo llama la biblioteca del fabricante,
  // que no envía nuestro encabezado). Exige sesión de Admin/DG y el origen ya se validó arriba. Nunca se registran las URL (llevan tokens).
  if(parts[0]==='ezviz'){
-  ensure(canOperacion(me)&&hik.configured(),'Las cámaras en vivo sólo están disponibles para Administración y Supervisión.',403);
+  ensure(canOperacion(me)&&hik.configured(),'Las cámaras en vivo sólo están disponibles para Administración, Supervisión y Técnico.',403);
   ensure(['GET','POST'].includes(method),'Método no permitido.',405);
   const r=await hik.proxyEzviz({path:'/'+parts.slice(1).join('/'),method,query:req.query,headers:req.headers,body:req.body});
   res.statusCode=r.status;res.setHeader('Content-Type',r.type);res.setHeader('Cache-Control','no-store');res.end(r.body);return;
@@ -266,13 +266,13 @@ async function handle(req,res){
  // Reporte ejecutivo (presentación para dirección): sólo administración, supervisión y legal.
  // Sin datos de contacto del propietario; incluye fotos, calificación, avance y último comentario.
  // Pauta de Navori del día en curso por pantalla (la vista de cámaras la consulta cada minuto).
- if(key==='pauta'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración y Supervisión.',403);
+ if(key==='pauta'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración, Supervisión y Técnico.',403);
   const p=await navori.pauta();if(!p)return {periodo:null,pantallas:{}};
   return {periodo:p.periodo,capacidad:p.capacidad,pantallas:Object.fromEntries(hik.cameraList().map(c=>[c.id,{venta:p.pantallas[c.navori]?.venta||[],filler:p.pantallas[c.navori]?.filler||[]}]))};
  }
  // Cámaras Hikvision en vivo: Administrador, DG y Supervisor. Entrega la URL ezopen + stream token (nunca las llaves de la API).
  if(parts[0]==='camera'&&parts.length===2&&method==='GET'){
-  ensure(canOperacion(me),'Las cámaras en vivo sólo están disponibles para Administración y Supervisión.',403);
+  ensure(canOperacion(me),'Las cámaras en vivo sólo están disponibles para Administración, Supervisión y Técnico.',403);
   ensure(hik.configured(),'Las cámaras no están configuradas en el servidor.',503);
   const stream=await hik.getCameraStream(parts[1],req.query?.quality==='main'?'main':'sub');ensure(stream,'Cámara desconocida.',404);
   return stream; // nunca registrar: la URL ezopen lleva el código de la NVR
