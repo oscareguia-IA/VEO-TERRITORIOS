@@ -1655,3 +1655,13 @@ i.all{background:var(--cyan)}
 .camx-pauta tfoot td{border-bottom:0;font-weight:900;padding-top:7px}
 .camx-pauta[data-tone="venta"] tfoot td{color:#3ddc97}
 .camx-pauta[data-tone="filler"] tfoot td{color:#ffc06d}
+/* Ocupación del día por pantalla (capacidad 6,480 slots de 10 s) */
+.camx-f.camx-ocupacion dt b{color:#7beef6}
+.camx-ocu-bar{display:flex;height:10px;border-radius:10px;overflow:hidden;background:#28405d;margin:2px 0 8px}
+.camx-ocu-bar .v{background:#3ddc97}.camx-ocu-bar .f{background:#ffc06d}
+.camx-ocu-nums{font-size:12px;color:#c7d7e7}
+.camx-ocu-nums b{font-family:'Space Grotesk',sans-serif;font-size:14px;color:#fff}
+.camx-ocu-alert{color:#ff6399;font-weight:800}
+.camx-ocu-leg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10.5px;color:#9eb3c9;font-weight:700}
+.camx-ocu-leg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.camx-ocu-leg i.v{background:#3ddc97}.camx-ocu-leg i.f{background:#ffc06d}.camx-ocu-leg i.l{background:#28405d;border:1px solid #4a6787}

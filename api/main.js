@@ -41,7 +41,7 @@ const navori=require('../lib/navori.js');
 // Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
 async function camerasConPauta(){const cams=hik.cameraList();let p=null;try{p=await navori.pauta()}catch(e){console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120))}
  if(!p)return cams;
- return cams.map(c=>{const s=p.pantallas[c.navori];return {...c,info:{...(c.info||{}),pauta:{periodo:p.periodo,venta:s?.venta||[],filler:s?.filler||[]}}}})}
+ return cams.map(c=>{const s=p.pantallas[c.navori];return {...c,info:{...(c.info||{}),pauta:{periodo:p.periodo,capacidad:p.capacidad,venta:s?.venta||[],filler:s?.filler||[]}}}})}
 async function rest(table,{query={},method='GET',data,returning=true}={}){
  // Base de datos principal: PostgreSQL en DigitalOcean (DATABASE_URL). Sin esa variable se usa Supabase como antes.
  if(pgrest.enabled()){
@@ -255,7 +255,7 @@ async function handle(req,res){
  // Pauta de Navori del día en curso por pantalla (la vista de cámaras la consulta cada minuto).
  if(key==='pauta'&&method==='GET'){ensure(isAdm(me)&&!me.must_change_password,'Disponible sólo para Administración.',403);
   const p=await navori.pauta();if(!p)return {periodo:null,pantallas:{}};
-  return {periodo:p.periodo,pantallas:Object.fromEntries(hik.cameraList().map(c=>[c.id,{venta:p.pantallas[c.navori]?.venta||[],filler:p.pantallas[c.navori]?.filler||[]}]))};
+  return {periodo:p.periodo,capacidad:p.capacidad,pantallas:Object.fromEntries(hik.cameraList().map(c=>[c.id,{venta:p.pantallas[c.navori]?.venta||[],filler:p.pantallas[c.navori]?.filler||[]}]))};
  }
  // Cámaras Hikvision en vivo: sólo Administrador y DG. Entrega la URL ezopen + stream token (nunca las llaves de la API).
  if(parts[0]==='camera'&&parts.length===2&&method==='GET'){

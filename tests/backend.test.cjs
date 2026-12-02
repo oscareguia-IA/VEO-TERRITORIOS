@@ -680,7 +680,7 @@ test('spaces: subir, verificar tamaño, ver y borrar usan el Space con URL firma
 // ── Pauta de Navori por pantalla ─────────────────────────────────
 test('navori: día en curso, sin Default media; VENTA y FILLER por pantalla con spots y slots', async () => {
   const pgrest = require('../lib/pgrest.js'), navori = require('../lib/navori.js');
-  assert.match(navori.SQL, /America\/Monterrey/); assert.match(navori.SQL, /<> 'default media'/); assert.doesNotMatch(navori.SQL, /- \$1/);
+  assert.match(navori.SQL, /America\/Monterrey/); assert.match(navori.SQL, /max\(a\.impressions\)/, 'cada creativo se cuenta una vez'); assert.equal(navori.CAPACIDAD_SLOTS, 6480); assert.match(navori.SQL, /<> 'default media'/); assert.doesNotMatch(navori.SQL, /- \$1/);
   navori._reset();
   navori._src.db = { enabled: () => true, raw: async sql => /as fecha/.test(sql) ? [{ fecha: '2026-12-01', sincronizado: '2026-12-02T01:14:27Z' }] : [
       { g: 'RC_ORI', tipo: 'venta', c: 'CNCI', spots: '301', slots: '301' },
@@ -697,7 +697,7 @@ test('navori: día en curso, sin Default media; VENTA y FILLER por pantalla con 
     resetDb(); await addUser('ana', 'admin'); await addUser('sup', 'supervisor');
     const a = await loginAs('ana'); const r = await call('GET', 'pauta', { cookie: a.cookie });
     assert.equal(r.status, 200); assert.deepEqual(r.data.pantallas['ruiz-cortines-oriente'].filler, [{ cliente: 'INFO7', spots: 4085, slots: 9428 }]);
-    assert.deepEqual(r.data.pantallas['abraham-lincoln-oriente'], { venta: [], filler: [] });
+    assert.deepEqual(r.data.pantallas['abraham-lincoln-oriente'], { venta: [], filler: [] }); assert.equal(r.data.capacidad, 6480);
     assert.equal((await call('GET', 'pauta', { cookie: (await loginAs('sup')).cookie })).status, 403);
   } finally { navori._src.db = pgrest; navori._reset(); }
 });

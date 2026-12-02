@@ -181,13 +181,22 @@ function pautaHtml(p,tone){
  const t=rows.reduce((a,r)=>({spots:a.spots+r.spots,slots:a.slots+r.slots}),{spots:0,slots:0});
  return cap+`<table class="camx-pauta" data-tone="${tone}"><thead><tr><th>Cliente</th><th>Spots</th><th>Slots</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${E(r.cliente)}</td><td>${nf(r.spots)}</td><td>${nf(r.slots)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total ${tone==='venta'?'VENTA':'FILLER'}</td><td>${nf(t.spots)}</td><td>${nf(t.slots)}</td></tr></tfoot></table>`;
 }
+// Ocupación del día de una pantalla contra su capacidad (6,480 slots de 10 s = 18 h).
+function ocupacionHtml(p){
+ const cap=Number(p?.capacidad)||6480,nf=n=>Number(n||0).toLocaleString('es-MX');
+ const v=(p?.venta||[]).reduce((a,r)=>a+r.slots,0),f=(p?.filler||[]).reduce((a,r)=>a+r.slots,0),u=v+f,libre=Math.max(0,cap-u);
+ const pv=Math.min(100,v/cap*100),pf=Math.min(100-pv,f/cap*100),pct=Math.round(u/cap*100);
+ return `<div class="camx-ocu-bar" role="img" aria-label="Ocupación ${pct}%"><span class="v" style="width:${pv.toFixed(2)}%"></span><span class="f" style="width:${pf.toFixed(2)}%"></span></div>
+  <div class="camx-ocu-nums"><b>${nf(u)}</b> de ${nf(cap)} slots · <b>${pct}%</b>${u>cap?' <span class="camx-ocu-alert">excede la capacidad</span>':''}</div>
+  <div class="camx-ocu-leg"><span><i class="v"></i>Venta ${nf(v)}</span><span><i class="f"></i>Filler ${nf(f)}</span><span><i class="l"></i>Libre ${nf(libre)}</span></div>`;
+}
 // Mientras la vista de cámaras está abierta, la pauta se vuelve a leer cada minuto (sin tocar el video).
 async function refreshPauta(){
  if(state.view!=='operacion'||document.visibilityState==='hidden')return;
  let r;try{r=await api('/api/pauta')}catch(_){return}
  if(state.view!=='operacion'||!r?.pantallas)return;
- for(const c of state.data?.cameras||[]){const p=r.pantallas[c.id];if(!p)continue;c.info={...(c.info||{}),pauta:{periodo:r.periodo,venta:p.venta,filler:p.filler}};
-  document.querySelectorAll(`[data-pauta="${CSS.escape(c.id)}"]`).forEach(el=>{el.innerHTML=pautaHtml(c.info.pauta,el.dataset.tone)})}
+ for(const c of state.data?.cameras||[]){const p=r.pantallas[c.id];if(!p)continue;c.info={...(c.info||{}),pauta:{periodo:r.periodo,capacidad:r.capacidad,venta:p.venta,filler:p.filler}};
+  document.querySelectorAll(`[data-pauta="${CSS.escape(c.id)}"]`).forEach(el=>{el.innerHTML=el.dataset.tone==='ocupacion'?ocupacionHtml(c.info.pauta):pautaHtml(c.info.pauta,el.dataset.tone)})}
 }
 function renderOperacion(){
  if(!canMonitor())return title('ACCESO RESTRINGIDO','Cámaras en vivo','Disponible sólo para Administración.');
@@ -209,7 +218,7 @@ function renderOperacion(){
   const b=Number(d.brillo);const brillo=Number.isFinite(b)&&d.brillo!==null&&d.brillo!==undefined?`<span class="camx-bar"><span style="width:${Math.max(0,Math.min(100,b))}%"></span></span><b class="camx-ok">${Math.round(b)}%</b>`:pend;
   const k=d.consumo||{};const consumo=k.kw!=null||k.kwh_dia!=null?`<b class="camx-ok">${k.kw!=null?E(k.kw)+' kW':''}</b>${k.kwh_dia!=null?`<small>${E(k.kwh_dia)} kWh hoy</small>`:''}`:pend;
   const row=(cls,ico,lbl,val)=>`<div class="camx-f ${cls}"><dt>${ico}${lbl}</dt><dd>${val}</dd></div>`;
-  return `<dl class="camx-info" data-cam-info="${E(c.id)}">${row('wide camx-venta',svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),'Clientes de pauta vendida · <b>VENTA</b>',clientes)}${row('wide camx-filler',svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>'),'Clientes <b>FILLER</b>',filler)}${row('',svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),'Nivel de brillo de la pantalla',brillo)}${row('',svg('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="m10 9 4 2-4 2z"/><path d="M8 21h8"/>'),'Estado del player',st(d.player))}${row('',svg('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),'Estado del procesador',st(d.procesador))}${row('',svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),'Consumo eléctrico',consumo)}</dl>`};
+  return `<dl class="camx-info" data-cam-info="${E(c.id)}">${d.pauta?row('wide camx-ocupacion',svg('<path d="M3 12a9 9 0 1 0 9-9v9z"/>'),'Ocupación del día · <b>6,480 slots</b>',`<div data-pauta="${E(c.id)}" data-tone="ocupacion">${ocupacionHtml(d.pauta)}</div>`):''}${row('wide camx-venta',svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),'Clientes de pauta vendida · <b>VENTA</b>',clientes)}${row('wide camx-filler',svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>'),'Clientes <b>FILLER</b>',filler)}${row('',svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),'Nivel de brillo de la pantalla',brillo)}${row('',svg('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="m10 9 4 2-4 2z"/><path d="M8 21h8"/>'),'Estado del player',st(d.player))}${row('',svg('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),'Estado del procesador',st(d.procesador))}${row('',svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),'Consumo eléctrico',consumo)}</dl>`};
  const tile=(site,c)=>`<article class="camx-cam" data-cam-card="${E(c.id)}">
    <header class="camx-cam-head"><span class="camx-cam-ico">${icoCam}</span><h3>${E(c.view)}</h3><span class="camx-pill" data-cam-status="${E(c.id)}"><i></i><span>Esperando</span></span></header>
    <div class="cam-tile" data-cam="${E(c.id)}" data-quality="sub" data-state="idle">
