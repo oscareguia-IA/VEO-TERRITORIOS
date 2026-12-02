@@ -757,3 +757,19 @@ test('predio en operación (sólo lectura): se pueden VER sus documentos sin des
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'assets', 'crm.js'), 'utf8');
   assert.match(src, /const keep=new Set\(\[[^\]]*'view-doc'/, 'el botón VER no se apaga en sólo lectura');
 });
+
+test('reporte: cada foto trae liga directa firmada (sin redirección) para la presentación', async () => {
+  resetDb();
+  Object.assign(process.env, { SPACES_ACCESS_KEY_ID: 'DO00PRUEBA', SPACES_SECRET_ACCESS_KEY: 'secreto-prueba', SPACES_BUCKET: 'dooh-media', SPACES_REGION: 'nyc3', SPACES_PREFIX: 'veo/' });
+  try {
+    await addUser('ana', 'admin');
+    db.veo_predios.push({ id: 6, code: 'VEO-06-00015', alias: 'Morones Prieto', active: true, phase: 'BUSQUEDA_FACTIBILIDAD', corridor_id: 6 });
+    db.veo_documents.push({ id: 30, predio_id: 6, doc_type: 'foto', storage_path: '6/a-foto.jpg', thumb_path: 'thumbs/6/30.jpg', original_filename: 'foto_predio_1.jpg' });
+    const a = await loginAs('ana'); const r = await call('GET', 'report', { cookie: a.cookie });
+    assert.equal(r.status, 200);
+    const img = r.data.predios.find(p => p.id === 6).images[0];
+    assert.match(img.url, /^https:\/\/dooh-media\.nyc3\.digitaloceanspaces\.com\/veo\/thumbs\/6\/30\.jpg\?.*X-Amz-Expires=3600/);
+    assert.equal(img.path, undefined, 'no se expone la ruta interna');
+    assert.ok(!r.data.predios.some(p => JSON.stringify(p).includes('secreto-prueba')));
+  } finally { for (const k of ['SPACES_ACCESS_KEY_ID', 'SPACES_SECRET_ACCESS_KEY', 'SPACES_BUCKET', 'SPACES_REGION', 'SPACES_PREFIX']) delete process.env[k]; }
+});

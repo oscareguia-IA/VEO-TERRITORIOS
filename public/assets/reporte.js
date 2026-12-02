@@ -95,7 +95,7 @@ function slide(inner,{kicker='',title='',cls='',num,total,date}){
   return `<section class="rep-slide ${cls}"><div class="rs-accent"></div><img class="rs-logo" src="/assets/media/logo-veo.png" alt="VEO" crossorigin="anonymous"/>${head}<div class="rs-body">${inner}</div><footer class="rs-foot"><span>VEO TERRITORIOS · Reporte ejecutivo de sitios</span><span>${esc(date)}</span><b>${String(num).padStart(2,'0')}<em>/${String(total).padStart(2,'0')}</em></b></footer></section>`;
 }
 const pill=(t,c,solid=true)=>`<span class="rs-pill" style="${solid?`background:${c};color:#fff`:`background:${rgba(c,.12)};color:${c}`}">${esc(t)}</span>`;
-const photo=(m,cls='')=>m?`<div class="rs-ph ${cls}"><img src="${imgUrl(m.id)}" alt="" crossorigin="anonymous"/><span>${esc(DOC_LABEL[m.type]||'Imagen')}</span></div>`:'';
+const photo=(m,cls='')=>m?`<div class="rs-ph ${cls}"><img src="${esc(m.url||imgUrl(m.id))}" data-fallback="${imgUrl(m.id)}" alt="" crossorigin="anonymous"/><span>${esc(DOC_LABEL[m.type]||'Imagen')}</span></div>`:''; // m.url: liga directa firmada por el servidor (sin redirección)
 
 function build(data,opts){
   const phases=opts.phases?.length?opts.phases:PH.slice(0,4);
@@ -205,11 +205,17 @@ async function pdf(data,opts,onProgress=()=>{}){
 // ── Modo presentación ──
 // Precarga todas las imágenes de las diapositivas antes de mostrarlas: 6 a la vez, reintento con liga nueva
 // y, si alguna no llega, se oculta (sin icono de imagen rota).
-async function preloadImages(root,onProgress,maxMs=60000){
+async function preloadImages(root,onProgress,maxMs=60000,{cors=true}={}){
   const imgs=[...root.querySelectorAll('img')];let done=0;const t0=Date.now();
+  // En pantalla no hace falta modo CORS (sólo el PDF lo necesita para dibujar en canvas); sin él, Safari no las rechaza.
+  if(!cors)imgs.forEach(im=>im.removeAttribute('crossorigin'));
   imgs.forEach(im=>{im.dataset.src=im.getAttribute('src');im.removeAttribute('src')});
-  const loadOne=im=>new Promise(res=>{let tries=0;const base=im.dataset.src;
-    const go=()=>{im.onload=()=>res(true);im.onerror=()=>{if(++tries<=2&&Date.now()-t0<maxMs&&base.startsWith('/api/')){setTimeout(()=>{im.src=base+(base.includes('?')?'&':'?')+'retry='+Date.now()},400*tries)}else{im.classList.add('rs-missing');res(false)}};im.src=tries?base+(base.includes('?')?'&':'?')+'retry='+Date.now():base};go()});
+  const loadOne=im=>new Promise(res=>{let tries=0;const first=im.dataset.src,fb=im.dataset.fallback||first;
+    // 1er intento: liga directa; reintentos: ruta de VEO con parámetro nuevo (liga recién firmada).
+    const next=()=>{const b=tries?fb:first;return tries&&b.startsWith('/api/')?b+(b.includes('?')?'&':'?')+'retry='+Date.now():b};
+    im.onload=()=>res(true);
+    im.onerror=()=>{if(++tries<=2&&Date.now()-t0<maxMs){setTimeout(()=>{im.src=next()},400*tries)}else{im.classList.add('rs-missing');res(false)}};
+    im.src=next()});
   const queue=imgs.slice();const worker=async()=>{while(queue.length&&Date.now()-t0<maxMs){const im=queue.shift();await loadOne(im);done++;onProgress(done,imgs.length)}};
   await Promise.all(Array.from({length:6},worker));
   for(const im of queue){if(!im.getAttribute('src'))im.src=im.dataset.src}
@@ -223,7 +229,7 @@ async function present(data,opts){
   document.body.appendChild(ov);
   const stage=ov.querySelector('.rep-stage');stage.innerHTML=out.html;
   const txt=ov.querySelector('.rep-loading-txt'),bar=ov.querySelector('.rep-loading-bar i');
-  await preloadImages(stage,(n,t)=>{txt.textContent=`Cargando imágenes ${n} / ${t}`;bar.style.width=(t?n/t*100:100)+'%'});
+  await preloadImages(stage,(n,t)=>{txt.textContent=`Cargando imágenes ${n} / ${t}`;bar.style.width=(t?n/t*100:100)+'%'},60000,{cors:false});
   if(document.fonts?.ready)await document.fonts.ready;
   ov.classList.remove('is-loading');
   const slides=[...stage.querySelectorAll('.rep-slide')];let i=0;
