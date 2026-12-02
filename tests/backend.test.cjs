@@ -599,7 +599,8 @@ test('cámaras: sólo Administrador y DG; flujo token → streamtoken → ezopen
     assert.equal(a.boot.data.cameras.length, 4);
     assert.ok(!JSON.stringify(a.boot.data.cameras).includes('GK977'), 'la lista no expone series de NVR');
     assert.deepEqual(a.boot.data.cameras[0].info, { brillo: 95, player: { estado: 'En Operación' }, procesador: { estado: 'Sin Alarma' }, consumo: { kw: 19 } }, 'datos de prueba por pantalla');
-    for (const u of ['sup', 'beto']) {
+    { const sv = await loginAs('sup'); assert.equal(sv.boot.data.cameras.length, 4, 'el Supervisor también ve las cámaras'); }
+    for (const u of ['beto']) {
       const s = await loginAs(u); assert.equal(s.boot.data.cameras, undefined, u);
       assert.equal((await call('GET', 'camera/ruiz-cortines-oriente', { cookie: s.cookie })).status, 403, u);
     }
@@ -622,7 +623,7 @@ test('cámaras: sólo Administrador y DG; flujo token → streamtoken → ezopen
     assert.equal(fwd.ezviz, '/api/lapp/live/url/ezopen?a=1'); assert.equal(fwd.body, 'accessToken=ST-1&deviceSerial=GK9770536');
     assert.equal(fwd.headers.deviceserial, 'GK9770536'); assert.equal(fwd.headers.cookie, undefined, 'nunca se reenvían cookies de VEO');
     assert.equal((await call('GET', 'ezviz/api/otra/cosa', { cookie: d.cookie })).status, 404, 'sólo rutas lapp/service');
-    assert.equal((await call('GET', 'ezviz/api/lapp/x', { cookie: (await loginAs('sup')).cookie })).status, 403, 'sólo Admin/DG');
+    assert.equal((await call('GET', 'ezviz/api/lapp/x', { cookie: (await loginAs('beto')).cookie })).status, 403, 'broker no');
     assert.equal((await call('GET', 'ezviz/api/lapp/x')).status, 401, 'sin sesión no hay intermediario');
     // Errores: se enmascaran llaves y códigos.
     assert.equal(hik.redact(`fallo ${SECRET} ${KEY} ezopen://${CODE}@x code=${CODE}`).includes(SECRET), false);
@@ -694,11 +695,12 @@ test('navori: día en curso, sin Default media; VENTA y FILLER por pantalla con 
     assert.deepEqual(p.pantallas.RC_ORI.filler, [{ cliente: 'INFO7', spots: 4085, slots: 9428 }]);
     assert.deepEqual(p.pantallas.LIN_PON, { venta: [], filler: [{ cliente: 'VEO', spots: 627, slots: 1568 }] });
     // /api/pauta: sólo Admin/DG y por id de cámara
-    resetDb(); await addUser('ana', 'admin'); await addUser('sup', 'supervisor');
+    resetDb(); await addUser('ana', 'admin'); await addUser('sup', 'supervisor'); await addUser('lucia', 'legal');
     const a = await loginAs('ana'); const r = await call('GET', 'pauta', { cookie: a.cookie });
     assert.equal(r.status, 200); assert.deepEqual(r.data.pantallas['ruiz-cortines-oriente'].filler, [{ cliente: 'INFO7', spots: 4085, slots: 9428 }]);
     assert.deepEqual(r.data.pantallas['abraham-lincoln-oriente'], { venta: [], filler: [] }); assert.equal(r.data.capacidad, 6480);
-    assert.equal((await call('GET', 'pauta', { cookie: (await loginAs('sup')).cookie })).status, 403);
+    assert.equal((await call('GET', 'pauta', { cookie: (await loginAs('sup')).cookie })).status, 200, 'supervisor sí');
+    assert.equal((await call('GET', 'pauta', { cookie: (await loginAs('lucia')).cookie })).status, 403, 'legal no');
   } finally { navori._src.db = pgrest; navori._reset(); }
 });
 
@@ -718,7 +720,7 @@ test('dashboard de venta: VEO inicia sesión, sirve la página con regreso y só
     return { status: 200, ok: true, headers: H({ 'content-type': 'application/json' }), arrayBuffer: async () => new TextEncoder().encode('{"ok":true}').buffer };
   };
   try {
-    await addUser('ana', 'admin'); await addUser('sup', 'supervisor');
+    await addUser('ana', 'admin'); await addUser('sup', 'supervisor'); await addUser('tec', 'tecnico');
     const a = await loginAs('ana');
     const pg = await call('GET', 'venta', { cookie: a.cookie });
     assert.equal(pg.status, 200); assert.match(pg.headers['content-type'], /text\/html/);
@@ -733,7 +735,8 @@ test('dashboard de venta: VEO inicia sesión, sirve la página con regreso y só
     assert.equal(put.status, 200); assert.equal(seen.at(-1).method, 'PUT'); assert.equal(seen.at(-1).body, '{"version":1,"state":{}}');
     assert.equal((await call('GET', 'venta/api/otra', { cookie: a.cookie })).status, 404, 'sólo rutas del dashboard');
     assert.equal((await call('PUT', 'predios/1', { cookie: a.cookie, csrf: a.csrf, body: {} })).status, 405, 'PUT sólo para el dashboard');
-    const s = await loginAs('sup'); const deny = await call('GET', 'venta', { cookie: s.cookie });
+    assert.equal((await call('GET', 'venta', { cookie: (await loginAs('sup')).cookie })).status, 200, 'supervisor sí');
+    const s = await loginAs('tec'); const deny = await call('GET', 'venta', { cookie: s.cookie });
     assert.equal(deny.status, 302); assert.equal(deny.headers.location, '/?vista=operacion');
     const anon = await call('GET', 'venta'); assert.equal(anon.status, 302, 'sin sesión regresa a VEO');
   } finally {
