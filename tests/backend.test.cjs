@@ -744,3 +744,16 @@ test('dashboard de venta: VEO inicia sesión, sirve la página con regreso y só
     for (const k of ['DASHBOARD_VENTA_USER', 'DASHBOARD_VENTA_PASSWORD', 'DASHBOARD_VENTA_URL']) delete process.env[k];
   }
 });
+
+test('predio en operación (sólo lectura): se pueden VER sus documentos sin desbloquear, pero no borrarlos', async () => {
+  resetDb();
+  const beto = await addUser('beto', 'broker');
+  db.veo_predios.push({ id: 1, code: 'VEO-11-00011', alias: 'CNCI', broker_id: beto.id, created_by: beto.id, active: true, phase: 'EN_OPERACION', corridor_id: 11 });
+  db.veo_documents.push({ id: 7, predio_id: 1, doc_type: 'permiso_municipal', storage_path: '1/permiso.pdf', original_filename: 'permiso_municipal_1.pdf', size_bytes: 1000 });
+  const b = await loginAs('beto');
+  const v = await call('GET', 'documents/7/content', { cookie: b.cookie });
+  assert.equal(v.status, 302, 'ver documento en sólo lectura');
+  assert.equal((await call('DELETE', 'documents/7', { cookie: b.cookie, csrf: b.csrf })).status, 423, 'borrar sigue bloqueado');
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'assets', 'crm.js'), 'utf8');
+  assert.match(src, /const keep=new Set\(\[[^\]]*'view-doc'/, 'el botón VER no se apaga en sólo lectura');
+});

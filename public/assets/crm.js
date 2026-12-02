@@ -801,7 +801,8 @@ function lockBanner(d){
 function applyPredioLock(d){
  const box=document.querySelector('#drawer .drawer-box');if(!box)return;
  const ro=predioReadOnly(d);box.classList.toggle('is-locked',ro);if(!ro)return;
- const keep=new Set(['close-drawer','drawer-tab','unlock-predio','preview-doc','focus-property']);
+ // En sólo lectura se puede navegar y CONSULTAR (ver documentos), pero no modificar.
+  const keep=new Set(['close-drawer','drawer-tab','unlock-predio','preview-doc','view-doc','focus-property']);
  box.querySelectorAll('#drawer-content input,#drawer-content select,#drawer-content textarea').forEach(el=>{el.disabled=true});
  box.querySelectorAll('button').forEach(b=>{if(!keep.has(b.dataset.action))b.disabled=true});
 }
