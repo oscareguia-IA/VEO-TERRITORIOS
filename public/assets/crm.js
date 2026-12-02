@@ -914,7 +914,7 @@ async function action(target){const cmd=target.dataset.action,id=+target.dataset
   if(cmd==='search-node'){await searchNode(id);return}
   if(cmd==='dash-operating'&&canMonitor()){state.view='operacion';render();window.scrollTo({top:0,behavior:'instant'});return}
     if(cmd==='operating-list'||cmd==='dash-operating'){state.search='';state.selectedCorridor=0;state.brokerFilter='';state.phaseFilter='EN_OPERACION';state.view='predios';render();window.scrollTo({top:0,behavior:'instant'});return}
-  if(cmd==='rep-present'||cmd==='rep-pdf'){const d=await reportData();if(!d)return;const o=reportOpts();if(cmd==='rep-present')window.VEOReport.present(d,o);else{const b=target;b.disabled=true;const old=b.textContent;try{await window.VEOReport.pdf(d,o,(i,n)=>{b.textContent=`GENERANDO PDF ${i}/${n}…`});toast('PDF horizontal descargado.')}finally{b.disabled=false;b.textContent=old}}return}
+  if(cmd==='rep-present'||cmd==='rep-pdf'){const d=await reportData();if(!d)return;const o=reportOpts();if(cmd==='rep-present')window.VEOReport.present(d,o);else{const b=target;b.disabled=true;const old=b.textContent;try{await window.VEOReport.pdf(d,o,(i,n,ci,ct)=>{b.textContent=i?`GENERANDO PDF ${i}/${n}…`:`CARGANDO IMÁGENES ${ci}/${ct}…`});toast('PDF horizontal descargado.')}finally{b.disabled=false;b.textContent=old}}return}
   if(cmd==='rep-refresh'){state.report.data=null;await drawReportPreview();toast('Reporte actualizado.');return}
   if(cmd==='drawer-tab'){state.drawerTab=target.dataset.tab;drawDetail();return}
   if(cmd==='unlock-predio'){showUnlockDialog();return}

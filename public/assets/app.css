@@ -1670,3 +1670,15 @@ i.all{background:var(--cyan)}
 .rep-hint-ico{width:48px;height:48px;flex:none;border-radius:14px;display:grid;place-items:center;background:linear-gradient(110deg,#fa3979,#ff5274);color:#fff;font-size:18px;box-shadow:0 7px 22px #ff32742b}
 .rep-hint b{display:block;font-size:15px;color:#f0f6ff}
 .rep-hint p{margin:4px 0 0;font-size:12.5px;color:#8ca7bd;line-height:1.55}
+/* Presentación: pantalla de carga hasta que todas las imágenes estén listas */
+.rep-present.is-loading .rep-stage,.rep-present.is-loading .rep-ctrl{visibility:hidden}
+.rep-loading{display:none;position:absolute;inset:0;z-index:5;align-items:center;justify-content:center}
+.rep-present.is-loading .rep-loading{display:flex}
+.rep-loading-box{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:300px;padding:28px 34px;border-radius:20px;background:#0e223d;border:1px solid #2a4969;color:#dbe8f2;box-shadow:0 30px 80px #000a}
+.rep-loading-box b{font-family:'Space Grotesk',sans-serif;font-size:20px;color:#fff}
+.rep-loading-txt{color:#8ca7bd;font-size:13px;font-variant-numeric:tabular-nums}
+.rep-loading-bar{width:100%;height:6px;border-radius:6px;background:#28405d;overflow:hidden}
+.rep-loading-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--pink),var(--cyan));transition:width .2s}
+.rep-spin{width:34px;height:34px;border-radius:50%;border:3px solid #2b4d6e;border-top-color:var(--pink);animation:cam-rot .9s linear infinite}
+/* Foto que no llegó tras los reintentos: sin icono de imagen rota, sólo el fondo y su etiqueta */
+img.rs-missing{visibility:hidden}

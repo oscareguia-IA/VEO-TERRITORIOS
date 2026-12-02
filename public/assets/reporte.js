@@ -20,7 +20,7 @@ const corr=id=>(window.VEO_DEMO_CORRIDORS||[]).find(c=>+c.id===+id)||{};
 const corrName=id=>corr(id).name||('Corredor '+id);
 const fecha=d=>new Date(d).toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'});
 const priority=s=>s>=80?['Alta','#1fa971']:s>=60?['Media','#ec8a1f']:['Baja','#e33a6f'];
-const imgUrl=id=>'/api/documents/'+encodeURIComponent(id)+'/content?size=thumb'; // miniatura si existe (más rápido); si no, el original
+const imgUrl=id=>'/api/documents/'+encodeURIComponent(id)+'/content?size=thumb&rep=1'; // &rep=1: dirección propia del reporte (no reutiliza la copia en caché del mapa) // miniatura si existe (más rápido); si no, el original
 const pendientes=p=>(p.phase==='EN_OPERACION'?[]:(p.next_requirements||[]).filter(x=>!x.done));
 const nextStep=p=>{if(p.phase==='EN_OPERACION')return 'Sitio en operación';const pend=pendientes(p);if(!pend.length)return 'Listo para avanzar a '+PH_NAME[pIdx(p)+1];return pend[0].label};
 let trazos=null;
@@ -188,7 +188,7 @@ async function pdf(data,opts,onProgress=()=>{}){
   const out=build(data,opts);
   const host=document.createElement('div');host.className='rep-capture';host.innerHTML=out.html;document.body.appendChild(host);
   try{
-    await waitImages(host);if(document.fonts?.ready)await document.fonts.ready;
+    await preloadImages(host,(n,t)=>onProgress(0,0,n,t));if(document.fonts?.ready)await document.fonts.ready;
     const {jsPDF}=window.jspdf;const doc=new jsPDF({orientation:'landscape',unit:'pt',format:[960,540],compress:true});
     const slides=[...host.querySelectorAll('.rep-slide')];
     for(let i=0;i<slides.length;i++){
@@ -203,12 +203,29 @@ async function pdf(data,opts,onProgress=()=>{}){
 }
 
 // ── Modo presentación ──
-function present(data,opts){
+// Precarga todas las imágenes de las diapositivas antes de mostrarlas: 6 a la vez, reintento con liga nueva
+// y, si alguna no llega, se oculta (sin icono de imagen rota).
+async function preloadImages(root,onProgress,maxMs=60000){
+  const imgs=[...root.querySelectorAll('img')];let done=0;const t0=Date.now();
+  imgs.forEach(im=>{im.dataset.src=im.getAttribute('src');im.removeAttribute('src')});
+  const loadOne=im=>new Promise(res=>{let tries=0;const base=im.dataset.src;
+    const go=()=>{im.onload=()=>res(true);im.onerror=()=>{if(++tries<=2&&Date.now()-t0<maxMs&&base.startsWith('/api/')){setTimeout(()=>{im.src=base+(base.includes('?')?'&':'?')+'retry='+Date.now()},400*tries)}else{im.classList.add('rs-missing');res(false)}};im.src=tries?base+(base.includes('?')?'&':'?')+'retry='+Date.now():base};go()});
+  const queue=imgs.slice();const worker=async()=>{while(queue.length&&Date.now()-t0<maxMs){const im=queue.shift();await loadOne(im);done++;onProgress(done,imgs.length)}};
+  await Promise.all(Array.from({length:6},worker));
+  for(const im of queue){if(!im.getAttribute('src'))im.src=im.dataset.src}
+  return imgs.filter(im=>!im.classList.contains('rs-missing')).length;
+}
+async function present(data,opts){
+  await loadTrazos();
   const out=build(data,opts);
-  const ov=document.createElement('div');ov.className='rep-present';
-  ov.innerHTML=`<div class="rep-stage"></div><div class="rep-ctrl"><button type="button" data-rp="prev" aria-label="Anterior">‹</button><span class="rep-count"></span><button type="button" data-rp="next" aria-label="Siguiente">›</button><button type="button" data-rp="close" aria-label="Salir">✕</button></div>`;
+  const ov=document.createElement('div');ov.className='rep-present is-loading';
+  ov.innerHTML=`<div class="rep-loading"><div class="rep-loading-box"><span class="rep-spin"></span><b>Preparando presentación</b><small class="rep-loading-txt">Cargando imágenes…</small><span class="rep-loading-bar"><i></i></span></div></div><div class="rep-stage"></div><div class="rep-ctrl"><button type="button" data-rp="prev" aria-label="Anterior">‹</button><span class="rep-count"></span><button type="button" data-rp="next" aria-label="Siguiente">›</button><button type="button" data-rp="close" aria-label="Salir">✕</button></div>`;
   document.body.appendChild(ov);
   const stage=ov.querySelector('.rep-stage');stage.innerHTML=out.html;
+  const txt=ov.querySelector('.rep-loading-txt'),bar=ov.querySelector('.rep-loading-bar i');
+  await preloadImages(stage,(n,t)=>{txt.textContent=`Cargando imágenes ${n} / ${t}`;bar.style.width=(t?n/t*100:100)+'%'});
+  if(document.fonts?.ready)await document.fonts.ready;
+  ov.classList.remove('is-loading');
   const slides=[...stage.querySelectorAll('.rep-slide')];let i=0;
   const size=()=>{const k=Math.min(innerWidth/1280,innerHeight/720);slides.forEach(s=>{s.style.transform=`translate(-50%,-50%) scale(${k})`})};
   const show=n=>{i=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,j)=>s.classList.toggle('is-on',j===i));ov.querySelector('.rep-count').textContent=`${i+1} / ${slides.length}`};
@@ -223,5 +240,5 @@ function present(data,opts){
 
 // Cuenta sitios y diapositivas sin dibujarlas (la vista ya no muestra la vista previa) y deja listos los trazos del mapa para Presentar.
 async function summary(data,opts){await loadTrazos();const out=build(data,opts);return {sites:out.sites,count:out.count}}
-window.VEOReport={render,summary,pdf,present,PH,PH_NAME,PH_COLOR};
+window.VEOReport={render,summary,pdf,present,PH,PH_NAME,PH_COLOR,_preload:preloadImages};
 })();
