@@ -1545,3 +1545,25 @@ i.all{background:var(--cyan)}
 /* Con el mapa al costado, los sitios se apilan antes */
 @media (max-width:1680px){.camx-layout .camx-sites{grid-template-columns:1fr}}
 @media (max-width:1000px){.camx-layout{grid-template-columns:1fr}.camx-side{position:static}.camx-map{height:260px}.camx-map-sum{flex-direction:row;flex-wrap:wrap}.camx-map-sum div{flex:1 1 30%;border-bottom:0;flex-direction:column;align-items:flex-start;gap:4px}}
+/* Datos de cada pantalla (campos listos para conectarse a otras bases de datos) */
+.camx-info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 0}
+.camx-f{background:#0e223d;border:1px solid #233f5d;border-radius:10px;padding:9px 10px;min-width:0}
+.camx-f.wide{grid-column:1/-1}
+.camx-f dt{display:flex;align-items:center;gap:6px;color:#7f9bb6;font-size:9.5px;font-weight:900;letter-spacing:.9px;text-transform:uppercase;line-height:1.3}
+.camx-f dt svg{width:13px;height:13px;flex:none;color:var(--cyan)}
+.camx-f dd{margin:6px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:12px;color:#e3efff;min-height:20px}
+.camx-f dd b{font-family:'Space Grotesk',sans-serif;font-size:14px}
+.camx-f dd small{color:#8ca7bd;font-size:10.5px;width:100%}
+.camx-pend{color:#5f7c99;font-size:11px;font-style:italic}
+.camx-chips{display:flex;flex-wrap:wrap;gap:5px}
+.camx-chips span{padding:3px 8px;border-radius:20px;border:1px solid #365371;color:#a7d3ed;font-size:10.5px;font-weight:800}
+.camx-bar{flex:1;min-width:60px;height:6px;background:#28405d;border-radius:10px;overflow:hidden}
+.camx-bar span{display:block;height:100%;border-radius:10px;background:linear-gradient(90deg,var(--cyan),var(--lime))}
+.camx-state{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:11.5px}
+.camx-state i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.camx-state[data-tone="ok"]{color:#70e3b3}.camx-state[data-tone="bad"]{color:#ff6399}.camx-state[data-tone="warn"]{color:#ffd18d}
+/* Rótulo inferior del video: no partir la hora ni «EN VIVO» en dos renglones */
+.cam-tile{container-type:inline-size}
+.camx-osd-time,.camx-live,.camx-osd-name{white-space:nowrap}
+@container (max-width:340px){.camx-live{display:none!important}.camx-osd{font-size:9.5px;padding:7px 8px}.cam-btn{height:26px;min-width:28px;padding:0 6px}}
+@container (max-width:250px){.camx-osd-time{font-size:9px}}

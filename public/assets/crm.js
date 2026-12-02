@@ -180,6 +180,16 @@ function renderOperacion(){
  const icoClock=svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>');
  const nCams=state.data.cameras.length;
  const kpi=(ico,val,lbl,attr='')=>`<div class="camx-kpi"${attr}><span class="camx-kpi-ico">${ico}</span><span><b>${val}</b><small>${lbl}</small></span></div>`;
+ // Datos de cada pantalla. Hoy no hay fuente: se dejan los campos listos. Para llenarlos en el futuro, el servidor
+ // agrega a cada cámara de bootstrap `info:{clientes:[…], brillo:0-100, player:{estado,detalle}, procesador:{estado,detalle}, consumo:{kw,kwh_dia}}`.
+ const pend='<span class="camx-pend">Por conectar</span>';
+ const st=v=>{if(!v)return pend;const e=String(v.estado||v).toLowerCase();const tone=/online|ok|activo|normal|reproduc/.test(e)?'ok':/offline|error|falla|apagado/.test(e)?'bad':'warn';return `<span class="camx-state" data-tone="${tone}"><i></i>${E(v.estado||v)}</span>${v.detalle?`<small>${E(v.detalle)}</small>`:''}`};
+ const infoHtml=c=>{const d=c.info||{};
+  const clientes=Array.isArray(d.clientes)&&d.clientes.length?`<span class="camx-chips">${d.clientes.map(x=>`<span>${E(x)}</span>`).join('')}</span>`:pend;
+  const b=Number(d.brillo);const brillo=Number.isFinite(b)&&d.brillo!==null&&d.brillo!==undefined?`<span class="camx-bar"><span style="width:${Math.max(0,Math.min(100,b))}%"></span></span><b>${Math.round(b)}%</b>`:pend;
+  const k=d.consumo||{};const consumo=k.kw!=null||k.kwh_dia!=null?`<b>${k.kw!=null?E(k.kw)+' kW':''}</b>${k.kwh_dia!=null?`<small>${E(k.kwh_dia)} kWh hoy</small>`:''}`:pend;
+  const row=(cls,ico,lbl,val)=>`<div class="camx-f ${cls}"><dt>${ico}${lbl}</dt><dd>${val}</dd></div>`;
+  return `<dl class="camx-info" data-cam-info="${E(c.id)}">${row('wide',svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),'Clientes de pauta vendida',clientes)}${row('',svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),'Nivel de brillo de la pantalla',brillo)}${row('',svg('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="m10 9 4 2-4 2z"/><path d="M8 21h8"/>'),'Estado del player',st(d.player))}${row('',svg('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),'Estado del procesador',st(d.procesador))}${row('',svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),'Consumo eléctrico',consumo)}</dl>`};
  const tile=(site,c)=>`<article class="camx-cam" data-cam-card="${E(c.id)}">
    <header class="camx-cam-head"><span class="camx-cam-ico">${icoCam}</span><h3>${E(c.view)}</h3><span class="camx-pill" data-cam-status="${E(c.id)}"><i></i><span>Esperando</span></span></header>
    <div class="cam-tile" data-cam="${E(c.id)}" data-quality="sub" data-state="idle">
@@ -187,6 +197,7 @@ function renderOperacion(){
     <div class="camx-osd camx-osd-top"><span class="camx-osd-name">${E(site.toUpperCase())} · ${E(c.view.toUpperCase())}</span><span class="camx-rec"><i></i>REC</span></div>
     <div class="camx-osd camx-osd-bottom"><span class="camx-osd-time" data-cam-clock></span><span class="cam-tools"><span class="camx-live">EN VIVO</span><button type="button" class="cam-btn" data-cam-hd aria-pressed="false" title="Alta definición">HD</button><button type="button" class="cam-btn" data-cam-full title="Pantalla completa" aria-label="Pantalla completa">${icoFull}</button></span></div>
    </div>
+   ${infoHtml(c)}
   </article>`;
  // Mapa lateral (fijo): sólo predios en operación; verde = tiene cámaras en vivo, gris = sin video.
  const norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
