@@ -816,16 +816,17 @@ state.report={phases:['BUSQUEDA_FACTIBILIDAD','PRIMER_CONTACTO','SEGUIMIENTO','C
 function renderReports(){
  const ph=['Búsqueda / Factibilidad','Primer contacto','Seguimiento','Cierre','En operación'];
  return title('PRESENTACIÓN A DIRECCIÓN','Reporte ejecutivo de sitios','Presentación 16:9 lista para proyectar en junta directiva o guardar en PDF: portada, resumen, mapa, índice maestro, ficha por sitio y ranking.',`<button class="btn btn-ghost" data-action="rep-refresh">↻ ACTUALIZAR</button>`)
- +`<section class="panel"><div class="panel-content"><div class="field-label" style="margin-bottom:8px">Fases a incluir</div><div class="rep-options">${PHASES.map((k,i)=>`<label class="rep-phase-opt" style="--c:${COLORS[i]}"><input type="checkbox" data-rep-phase="${k}" ${state.report.phases.includes(k)?'checked':''}/>0${i+1} · ${ph[i]}</label>`).join('')}</div><div class="rep-options mt12"><select class="field" style="max-width:320px" data-rep-corridor>${selectCorridors(state.report.corridor)}</select></div><div class="rep-actions"><button class="btn btn-primary" data-action="rep-present">▶ PRESENTAR</button><button class="btn btn-ghost" data-action="rep-pdf">⬇ DESCARGAR PDF</button><span class="chip" id="rep-count">Cargando…</span></div></div></section><div class="rep-preview" id="rep-preview"><div class="opportunity-empty">Generando vista previa…</div></div>`;
+ +`<section class="panel"><div class="panel-content"><div class="field-label" style="margin-bottom:8px">Fases a incluir</div><div class="rep-options">${PHASES.map((k,i)=>`<label class="rep-phase-opt" style="--c:${COLORS[i]}"><input type="checkbox" data-rep-phase="${k}" ${state.report.phases.includes(k)?'checked':''}/>0${i+1} · ${ph[i]}</label>`).join('')}</div><div class="rep-options mt12"><select class="field" style="max-width:320px" data-rep-corridor>${selectCorridors(state.report.corridor)}</select></div><div class="rep-actions"><button class="btn btn-primary" data-action="rep-present">▶ PRESENTAR</button><button class="btn btn-ghost" data-action="rep-pdf">⬇ DESCARGAR PDF</button><span class="chip" id="rep-count">Cargando…</span></div></div></section><div class="rep-hint" id="rep-preview"><span class="rep-hint-ico">▶</span><div><b>Las diapositivas se muestran al presionar PRESENTAR</b><p>Elige las fases y el corredor; la presentación se abre a pantalla completa (16:9). También puedes descargarla en PDF.</p></div></div>`;
 }
 const reportOpts=()=>({phases:state.report.phases,corridor:+state.report.corridor||0,user:state.user?.display_name||''});
 async function reportData(){if(!state.report.data){try{state.report.data=await api('/api/report')}catch(e){toast(e.message,true);return null}}return state.report.data}
 async function drawReportPreview(){
- const box=document.getElementById('rep-preview');if(!box||!window.VEOReport)return;
- const d=await reportData();if(!d||!document.getElementById('rep-preview'))return;
- if(!state.report.phases.length){box.innerHTML=listEmpty('Elige al menos una fase','Marca las fases que quieres incluir en el reporte.');document.getElementById('rep-count').textContent='0 diapositivas';return}
- const out=await window.VEOReport.render(box,d,reportOpts());
- const n=document.getElementById('rep-count');if(n)n.textContent=`${out.sites} ${out.sites===1?'sitio':'sitios'} · ${out.count} diapositivas`;
+ // Sin vista previa: las diapositivas sólo aparecen al presionar PRESENTAR. Aquí sólo se cuentan.
+ const n=document.getElementById('rep-count');if(!n||!window.VEOReport)return;
+ const d=await reportData();if(!d||!document.getElementById('rep-count'))return;
+ if(!state.report.phases.length){n.textContent='Elige al menos una fase';return}
+ const out=await window.VEOReport.summary(d,reportOpts());
+ n.textContent=`${out.sites} ${out.sites===1?'sitio':'sitios'} · ${out.count} diapositivas`;
 }
 // Convierte una foto HEIC/HEIF (iPhone) a JPG cuando el navegador puede leerla (Safari); si no, la deja igual.
 async function heicToJpeg(file){if(!/\.(heic|heif)$/i.test(file.name||'')&&!/image\/hei[cf]/i.test(file.type||''))return file;

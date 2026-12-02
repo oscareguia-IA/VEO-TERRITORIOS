@@ -1665,3 +1665,8 @@ i.all{background:var(--cyan)}
 .camx-ocu-leg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10.5px;color:#9eb3c9;font-weight:700}
 .camx-ocu-leg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
 .camx-ocu-leg i.v{background:#3ddc97}.camx-ocu-leg i.f{background:#ffc06d}.camx-ocu-leg i.l{background:#28405d;border:1px solid #4a6787}
+/* Reporte ejecutivo: sin vista previa; aviso de que las diapositivas se ven al presionar Presentar */
+.rep-hint{display:flex;align-items:center;gap:16px;margin-top:18px;padding:20px 22px;border:1px dashed #36506b;border-radius:16px;background:#0e223d;color:#c7d7e7}
+.rep-hint-ico{width:48px;height:48px;flex:none;border-radius:14px;display:grid;place-items:center;background:linear-gradient(110deg,#fa3979,#ff5274);color:#fff;font-size:18px;box-shadow:0 7px 22px #ff32742b}
+.rep-hint b{display:block;font-size:15px;color:#f0f6ff}
+.rep-hint p{margin:4px 0 0;font-size:12.5px;color:#8ca7bd;line-height:1.55}

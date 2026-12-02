@@ -221,5 +221,7 @@ function present(data,opts){
   size();show(0);
 }
 
-window.VEOReport={render,pdf,present,PH,PH_NAME,PH_COLOR};
+// Cuenta sitios y diapositivas sin dibujarlas (la vista ya no muestra la vista previa) y deja listos los trazos del mapa para Presentar.
+async function summary(data,opts){await loadTrazos();const out=build(data,opts);return {sites:out.sites,count:out.count}}
+window.VEOReport={render,summary,pdf,present,PH,PH_NAME,PH_COLOR};
 })();
