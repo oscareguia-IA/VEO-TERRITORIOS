@@ -37,6 +37,11 @@ const apiHeaders=()=>{const {key}=env();const headers={'apikey':key,'Accept':'ap
 function qs(obj){const u=new URLSearchParams();for(const [k,v] of Object.entries(obj||{}))if(v!==null&&v!==undefined)u.set(k,String(v));return u.toString().replace(/\+/g,'%20')}
 const pgrest=require('../lib/pgrest.js');
 const hik=require('../lib/hikconnect.js');
+const navori=require('../lib/navori.js');
+// Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
+async function camerasConPauta(){const cams=hik.cameraList();let p=null;try{p=await navori.pauta()}catch(e){console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120))}
+ if(!p)return cams;
+ return cams.map(c=>{const s=p.pantallas[c.navori];return {...c,info:{...(c.info||{}),pauta:{periodo:p.periodo,venta:s?.venta||[],filler:s?.filler||[]}}}})}
 async function rest(table,{query={},method='GET',data,returning=true}={}){
  // Base de datos principal: PostgreSQL en DigitalOcean (DATABASE_URL). Sin esa variable se usa Supabase como antes.
  if(pgrest.enabled()){
@@ -217,7 +222,7 @@ async function handle(req,res){
   const onMap=d=>phaseOf.get(d.predio_id)!=='EN_OPERACION'||['foto','operacion'].includes(d.doc_type);
   const media=mediaByPredio(documents.filter(onMap));
   const docsCount=new Map(),pendingCount=new Map();for(const d of documents)docsCount.set(d.predio_id,(docsCount.get(d.predio_id)||0)+1);for(const r of requests)if(r.status==='pendiente')pendingCount.set(r.predio_id,(pendingCount.get(r.predio_id)||0)+1);
-  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),...(isAdm(me)&&hik.configured()?{cameras:hik.cameraList()}:{}),users:await withLoginLock(me,(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser)),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
+  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),...(isAdm(me)&&hik.configured()?{cameras:await camerasConPauta()}:{}),users:await withLoginLock(me,(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser)),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
  }
  ensure(!me.must_change_password,'Debes cambiar la contraseña temporal antes de continuar.',403);
  if(key==='users'&&method==='POST'){

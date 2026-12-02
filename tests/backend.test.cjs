@@ -676,3 +676,25 @@ test('spaces: subir, verificar tamaño, ver y borrar usan el Space con URL firma
     for (const k of ['SPACES_ACCESS_KEY_ID', 'SPACES_SECRET_ACCESS_KEY', 'SPACES_BUCKET', 'SPACES_REGION', 'SPACES_PREFIX']) delete process.env[k];
   }
 });
+
+// ── Pauta de Navori por pantalla ─────────────────────────────────
+test('navori: agrupa VENTA y FILLER por pantalla con spots y slots', async () => {
+  const pgrest = require('../lib/pgrest.js'), navori = require('../lib/navori.js');
+  const orig = { enabled: pgrest.enabled, raw: pgrest.raw }; navori._reset();
+  pgrest.enabled = () => true;
+  pgrest.raw = async (sql, values) => {
+    assert.match(sql, /navori_analytics/); assert.deepEqual(values, [7]);
+    return [
+      { g: 'RC_ORI', tipo: 'venta', c: 'CNCI', spots: '301', slots: '301', desde: '2026-11-25', hasta: '2026-12-01' },
+      { g: 'RC_ORI', tipo: 'venta', c: 'JULIO ZEPEDA', spots: '101', slots: '202', desde: '2026-11-25', hasta: '2026-11-30' },
+      { g: 'RC_ORI', tipo: 'filler', c: 'INFO7', spots: '4085', slots: '9428', desde: '2026-11-25', hasta: '2026-12-01' },
+      { g: 'LIN_PON', tipo: 'filler', c: 'VEO', spots: '627', slots: '1568', desde: '2026-11-26', hasta: '2026-12-01' }];
+  };
+  try {
+    const p = await navori.pauta();
+    assert.deepEqual(p.periodo, { desde: '2026-11-25', hasta: '2026-12-01', dias: 7 });
+    assert.deepEqual(p.pantallas.RC_ORI.venta, [{ cliente: 'CNCI', spots: 301, slots: 301 }, { cliente: 'JULIO ZEPEDA', spots: 101, slots: 202 }]);
+    assert.deepEqual(p.pantallas.RC_ORI.filler, [{ cliente: 'INFO7', spots: 4085, slots: 9428 }]);
+    assert.deepEqual(p.pantallas.LIN_PON, { venta: [], filler: [{ cliente: 'VEO', spots: 627, slots: 1568 }] });
+  } finally { Object.assign(pgrest, orig); navori._reset(); }
+});

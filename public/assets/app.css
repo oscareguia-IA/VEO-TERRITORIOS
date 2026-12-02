@@ -1642,3 +1642,16 @@ i.all{background:var(--cyan)}
 .veo-map-ctrls .veo-map-fit svg{width:20px;height:20px}
 .veo-map-ctrls .veo-map-fit span{font-size:9px;font-weight:900;letter-spacing:.8px}
 @media (max-width:720px){.veo-map-ctrls{right:10px;top:auto;bottom:72px}.veo-map-ctrls button{width:42px;height:42px;font-size:22px}.veo-map-ctrls .veo-map-fit{height:52px}}
+/* Pauta de Navori por pantalla: Clientes VENTA (verde) y FILLER (ámbar) */
+.camx-f.camx-venta dt b{color:#3ddc97}
+.camx-f.camx-filler dt b{color:#ffc06d}
+.camx-f.wide dd{display:block}
+.camx-per{display:block;color:#7f9bb6!important;font-size:10.5px;margin:0 0 6px!important;width:auto!important}
+.camx-pauta{width:100%;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
+.camx-pauta th{text-align:right;font-size:9.5px;font-weight:900;letter-spacing:.8px;text-transform:uppercase;color:#a9c0d6;background:#173153;padding:6px 8px}
+.camx-pauta th:first-child{text-align:left;border-radius:6px 0 0 6px}.camx-pauta th:last-child{border-radius:0 6px 6px 0}
+.camx-pauta td{padding:5px 8px;border-bottom:1px solid #1f3955;text-align:right;color:#e3efff;white-space:nowrap}
+.camx-pauta td:first-child{text-align:left;white-space:normal;font-weight:700}
+.camx-pauta tfoot td{border-bottom:0;font-weight:900;padding-top:7px}
+.camx-pauta[data-tone="venta"] tfoot td{color:#3ddc97}
+.camx-pauta[data-tone="filler"] tfoot td{color:#ffc06d}
