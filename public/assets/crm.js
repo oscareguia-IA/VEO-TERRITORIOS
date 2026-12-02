@@ -170,6 +170,25 @@ document.addEventListener('veo-install-ready',()=>{if(state.data&&(state.view||'
 // Cámaras Hikvision en vivo de los sitios en operación. Sólo Administrador y DG: el servidor
 // entrega la lista únicamente a esos roles y valida el rol en cada solicitud de video.
 const canMonitor=()=>isAdmin()&&!!state.data?.cameras?.length;
+// Pauta de Navori del día en curso (VENTA / FILLER) de una pantalla: cliente, spots y slots de 10 s.
+function pautaHtml(p,tone){
+ const nf=n=>Number(n||0).toLocaleString('es-MX');const rows=(p&&p[tone])||[];
+ const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+ const f=p?.periodo?.fecha?String(p.periodo.fecha).split('-'):null;
+ const act=p?.periodo?.actualizado?new Intl.DateTimeFormat('es-MX',{timeZone:'America/Monterrey',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(p.periodo.actualizado)):null;
+ const cap=`<small class="camx-per">${rows.length} ${rows.length===1?'cliente':'clientes'} · spots y slots de 10 s · Hoy${f?` ${+f[2]} ${MES[+f[1]-1]}`:''}${act?` · act. ${act}`:''}</small>`;
+ if(!rows.length)return cap+`<span class="camx-pend">Sin spots de ${tone==='venta'?'VENTA':'FILLER'} hoy (todavía)</span>`;
+ const t=rows.reduce((a,r)=>({spots:a.spots+r.spots,slots:a.slots+r.slots}),{spots:0,slots:0});
+ return cap+`<table class="camx-pauta" data-tone="${tone}"><thead><tr><th>Cliente</th><th>Spots</th><th>Slots</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${E(r.cliente)}</td><td>${nf(r.spots)}</td><td>${nf(r.slots)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total ${tone==='venta'?'VENTA':'FILLER'}</td><td>${nf(t.spots)}</td><td>${nf(t.slots)}</td></tr></tfoot></table>`;
+}
+// Mientras la vista de cámaras está abierta, la pauta se vuelve a leer cada minuto (sin tocar el video).
+async function refreshPauta(){
+ if(state.view!=='operacion'||document.visibilityState==='hidden')return;
+ let r;try{r=await api('/api/pauta')}catch(_){return}
+ if(state.view!=='operacion'||!r?.pantallas)return;
+ for(const c of state.data?.cameras||[]){const p=r.pantallas[c.id];if(!p)continue;c.info={...(c.info||{}),pauta:{periodo:r.periodo,venta:p.venta,filler:p.filler}};
+  document.querySelectorAll(`[data-pauta="${CSS.escape(c.id)}"]`).forEach(el=>{el.innerHTML=pautaHtml(c.info.pauta,el.dataset.tone)})}
+}
 function renderOperacion(){
  if(!canMonitor())return title('ACCESO RESTRINGIDO','Cámaras en vivo','Disponible sólo para Administración.');
  const sites=new Map();for(const c of state.data.cameras){if(!sites.has(c.site))sites.set(c.site,[]);sites.get(c.site).push(c)}
@@ -185,16 +204,8 @@ function renderOperacion(){
  const pend='<span class="camx-pend">Por conectar</span>';
  const st=v=>{if(!v)return pend;const e=String(v.estado||v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();const tone=/sin alarma|online|ok|activo|normal|reproduc|operacion/.test(e)?'ok':/offline|error|falla|apagado|alarma/.test(e)?'bad':'warn';return `<span class="camx-state" data-tone="${tone}"><i></i>${E(v.estado||v)}</span>${v.detalle?`<small>${E(v.detalle)}</small>`:''}`};
  const infoHtml=c=>{const d=c.info||{};
-  // Pauta de Navori (VENTA / FILLER) de esta pantalla: cliente, spots y slots de 10 s.
-  const nf=n=>Number(n||0).toLocaleString('es-MX');
-  const pautaTabla=(rows,tone)=>{if(!d.pauta)return pend;if(!rows.length)return '<span class="camx-pend">Sin spots en el periodo</span>';
-   const t=rows.reduce((a,r)=>({spots:a.spots+r.spots,slots:a.slots+r.slots}),{spots:0,slots:0});
-   return `<table class="camx-pauta" data-tone="${tone}"><thead><tr><th>Cliente</th><th>Spots</th><th>Slots</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${E(r.cliente)}</td><td>${nf(r.spots)}</td><td>${nf(r.slots)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total ${tone==='venta'?'VENTA':'FILLER'}</td><td>${nf(t.spots)}</td><td>${nf(t.slots)}</td></tr></tfoot></table>`};
-  const per=d.pauta?.periodo;const fd=x=>{const [y,m,dd]=String(x||'').split('-');return dd?`${+dd} ${['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][+m-1]}`:''};
-  const perTxt=per?.desde?`<small class="camx-per">${(d.pauta.venta.length)} clientes · spots y slots de 10 s · ${fd(per.desde)} – ${fd(per.hasta)}</small>`:'';
-  const perTxtF=per?.desde?`<small class="camx-per">${(d.pauta.filler.length)} clientes · spots y slots de 10 s · ${fd(per.desde)} – ${fd(per.hasta)}</small>`:'';
-  const clientes=d.pauta?perTxt+pautaTabla(d.pauta.venta,'venta'):(Array.isArray(d.clientes)&&d.clientes.length?`<span class="camx-chips">${d.clientes.map(x=>`<span>${E(x)}</span>`).join('')}</span>`:pend);
-  const filler=d.pauta?perTxtF+pautaTabla(d.pauta.filler,'filler'):pend;
+  const clientes=d.pauta?`<div data-pauta="${E(c.id)}" data-tone="venta">${pautaHtml(d.pauta,'venta')}</div>`:(Array.isArray(d.clientes)&&d.clientes.length?`<span class="camx-chips">${d.clientes.map(x=>`<span>${E(x)}</span>`).join('')}</span>`:pend);
+  const filler=d.pauta?`<div data-pauta="${E(c.id)}" data-tone="filler">${pautaHtml(d.pauta,'filler')}</div>`:pend;
   const b=Number(d.brillo);const brillo=Number.isFinite(b)&&d.brillo!==null&&d.brillo!==undefined?`<span class="camx-bar"><span style="width:${Math.max(0,Math.min(100,b))}%"></span></span><b class="camx-ok">${Math.round(b)}%</b>`:pend;
   const k=d.consumo||{};const consumo=k.kw!=null||k.kwh_dia!=null?`<b class="camx-ok">${k.kw!=null?E(k.kw)+' kW':''}</b>${k.kwh_dia!=null?`<small>${E(k.kwh_dia)} kWh hoy</small>`:''}`:pend;
   const row=(cls,ico,lbl,val)=>`<div class="camx-f ${cls}"><dt>${ico}${lbl}</dt><dd>${val}</dd></div>`;
@@ -265,7 +276,8 @@ function render(){
  hydrateGoogleMaps();
  if(state.view==='mapa'){fitMobileMap();setTimeout(initMap,70)}
  if(state.view==='reportes')setTimeout(drawReportPreview,30);
- if(state.view==='operacion'&&canMonitor()){window.VEOCamaras?.mount(root);initCamMap()}
+ clearInterval(state.pautaTimer);state.pautaTimer=null;
+ if(state.view==='operacion'&&canMonitor()){window.VEOCamaras?.mount(root);initCamMap();state.pautaTimer=setInterval(refreshPauta,60000)}
 }
 // Celular: el mapa va arriba y ocupa todo el alto visible entre la barra superior y el menú inferior.
 function fitMobileMap(){
