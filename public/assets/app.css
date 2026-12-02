@@ -1631,3 +1631,14 @@ i.all{background:var(--cyan)}
 .veo-lb-file b{font-size:16px;word-break:break-all}
 .veo-lb-file p{margin:0;color:#8ca7bd;font-size:13px}
 @media (max-width:720px){.veo-lb-stage.is-doc{padding:60px 6px 70px}.veo-lb-doc{border-radius:8px}}
+/* Mapa de oportunidades: controles propios (acercar, alejar, área metropolitana) */
+.veo-map-ctrls{position:absolute;right:12px;top:164px;z-index:401;display:flex;flex-direction:column;gap:6px;padding:6px;background:#0b213be9;border:1px solid #47627a;border-radius:14px;box-shadow:0 8px 22px #0006;backdrop-filter:blur(6px)}
+.veo-map-ctrls button{width:46px;height:46px;border:1px solid #2f4e6e;border-radius:10px;background:#16355a;color:#eaf6ff;font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700;line-height:1;display:grid;place-items:center;cursor:pointer;transition:background .15s,transform .1s}
+.veo-map-ctrls button:hover{background:#21507d}
+.veo-map-ctrls button:active{transform:scale(.96)}
+.veo-map-ctrls button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.veo-map-ctrls .veo-map-fit{height:56px;gap:1px;background:linear-gradient(135deg,#fa3979,#ff5274);border-color:transparent}
+.veo-map-ctrls .veo-map-fit:hover{background:linear-gradient(135deg,#fe598c,#fa3c6e)}
+.veo-map-ctrls .veo-map-fit svg{width:20px;height:20px}
+.veo-map-ctrls .veo-map-fit span{font-size:9px;font-weight:900;letter-spacing:.8px}
+@media (max-width:720px){.veo-map-ctrls{right:10px;top:auto;bottom:72px}.veo-map-ctrls button{width:42px;height:42px;font-size:22px}.veo-map-ctrls .veo-map-fit{height:52px}}

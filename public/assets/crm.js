@@ -394,7 +394,7 @@ function renderMap(){
  state.base='streets';state.mapProvider='veo';
  const p=filteredPredios(),pins=opportunityPins(),selected=state.selectedCorridor?corridor(state.selectedCorridor):pins.length?corridor(pins[0].corridor_id):state.data.corridors.find(x=>x.report_rank===1);
  const allGeo=state.data.predios.filter(x=>x.lat!=null&&x.lng!=null).length,missing=p.length-pins.length;
- const workMap=`<div id="opportunities-map" class="opportunity-native-map" role="application" aria-label="Mapa de oportunidades orientado al norte, con corredores y pines de predios registrados"></div><div class="veo-north-indicator" role="img" aria-label="Orientación: norte hacia arriba" title="Norte · mapa orientado hacia arriba"><span>N</span><svg viewBox="0 0 32 44" aria-hidden="true"><path d="M16 3 L27 31 L16 25 L5 31 Z" fill="#fb4979" stroke="#f5fbff" stroke-width="1.5"/><path d="M16 3 V39" stroke="#f5fbff" stroke-width="1.5" opacity=".7"/></svg></div><div class="map-overlay-top"><span class="chip" style="background:#0c203bea;border-color:#3e6a8a;color:#c2eafa">● ${pins.length} PREDIOS CON PIN</span><span class="streets-only-chip">▣ MONTERREY · AMM</span></div>`;
+ const workMap=`<div id="opportunities-map" class="opportunity-native-map" role="application" aria-label="Mapa de oportunidades orientado al norte, con corredores y pines de predios registrados"></div><div class="veo-north-indicator" role="img" aria-label="Orientación: norte hacia arriba" title="Norte · mapa orientado hacia arriba"><span>N</span><svg viewBox="0 0 32 44" aria-hidden="true"><path d="M16 3 L27 31 L16 25 L5 31 Z" fill="#fb4979" stroke="#f5fbff" stroke-width="1.5"/><path d="M16 3 V39" stroke="#f5fbff" stroke-width="1.5" opacity=".7"/></svg></div><div class="veo-map-ctrls" role="group" aria-label="Controles del mapa"><button type="button" data-action="map-zoom-in" title="Acercar" aria-label="Acercar">+</button><button type="button" data-action="map-zoom-out" title="Alejar" aria-label="Alejar">−</button><button type="button" class="veo-map-fit" data-action="map-fit-all" title="Ver toda el área metropolitana con los 15 corredores" aria-label="Ver toda el área metropolitana"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.2"/></svg><span>AMM</span></button></div><div class="map-overlay-top"><span class="chip" style="background:#0c203bea;border-color:#3e6a8a;color:#c2eafa">● ${pins.length} PREDIOS CON PIN</span><span class="streets-only-chip">▣ MONTERREY · AMM</span></div>`;
 
  return `<div class="mapa-page">`+title('GIS · PROSPECCIÓN TERRITORIAL','Mapa de oportunidades','Vista general de Monterrey y su área metropolitana. Selecciona un corredor para enfocarlo o consulta los pines guardados.',``)
  +`<div class="filter-row"><button type="button" class="btn btn-ghost small metro-overview-btn" data-action="metro-overview" title="Centrar vista completa de Monterrey y el área metropolitana">⌖ VISTA MONTERREY · AMM</button><select class="field" style="max-width:255px" data-change="corridor">${selectCorridors(state.selectedCorridor)}</select><select class="field" style="max-width:220px" data-change="phase">${selectPhases(state.phaseFilter)}</select>${state.user.role==='broker'?'':`<select class="field" style="max-width:205px" data-change="broker">${selectBrokers(state.brokerFilter)}</select>`}<button class="btn btn-ghost small" data-action="clear-filters">LIMPIAR FILTROS</button><span class="chip">${pins.length} de ${allGeo} pines visibles</span><span class="streets-only-chip">CALLES · PINES VEO</span></div>`
@@ -426,7 +426,16 @@ async function initMap(){const el=document.getElementById('opportunities-map');i
   state.map.fitBounds(metroBounds,{padding:{x:20,y:30},maxZoom:11,animate:false});
  }
  highlightOpportunityCorridor(state.map,state.selectedCorridor);
+ try{state.map.map?.setOptions?.({zoomControl:false})}catch(_){}
 }
+// Controles propios del mapa: acercar, alejar y vista de toda el área metropolitana (los 15 corredores).
+function mapZoomBy(d){const m=state.map;if(!m)return;
+ if(m.map?.getZoom){const z=m.map.getZoom();m.map.setZoom(Math.max(3,Math.min(21,z+d)))}
+ else if(typeof m.setZoom==='function'&&typeof m.zoom==='number')m.setZoom(Math.round(m.zoom)+d)}
+function allCorridorsBounds(){let b=null;
+ for(let id=1;id<=15;id++){const c=indicativeCorridorBounds(id);if(!c)continue;
+  b=b?{south:Math.min(b.south,c.south),west:Math.min(b.west,c.west),north:Math.max(b.north,c.north),east:Math.max(b.east,c.east)}:{...c}}
+ return b||{south:25.50,west:-100.515,north:25.83,east:-100.09}}
 window.veoOpen=id=>openPredio(id);
 window.veoReloadMap=()=>{if(state.view==='mapa')initMap()};
 function setTileLayer(){if(state.map?.setMode)state.map.setMode('streets')}
@@ -863,6 +872,8 @@ async function action(target){const cmd=target.dataset.action,id=+target.dataset
   if(cmd==='open-predio'){await openPredio(id,target.dataset.tab||'general');return}
   if(cmd==='show-corridor'){state.selectedCorridor=id;state.view='mapa';state.mapProvider='veo';render();window.scrollTo(0,0);return}
   if(cmd==='locate-opportunity'){const p=state.data.predios.find(x=>x.id===id);if(!p||p.lat==null||p.lng==null){toast('Este predio aún no tiene coordenadas.',true);return}if(state.mapProvider!=='veo'){state.mapProvider='veo';render();setTimeout(()=>state.map?.flyTo([+p.lat,+p.lng],17),140)}else state.map?.flyTo([+p.lat,+p.lng],17);if(state.map?.openMarker?.(id))return;await openPredio(id);return}
+  if(cmd==='map-zoom-in'||cmd==='map-zoom-out'){mapZoomBy(cmd==='map-zoom-in'?1:-1);return}
+  if(cmd==='map-fit-all'){const b=allCorridorsBounds();if(state.map&&b)state.map.fitBounds(b,{padding:{x:28,y:44},maxZoom:12,animate:true});return}
   if(cmd==='metro-overview'){state.selectedCorridor=0;state.phaseFilter='';state.brokerFilter='';state.search='';state.view='mapa';render();return}
   if(cmd==='clear-filters'){state.search='';state.selectedCorridor=0;state.brokerFilter='';state.phaseFilter='';render();return}
   if(cmd==='aforo-minus'){aforoEscala(aforoZoomActual-25);return} if(cmd==='aforo-plus'){aforoEscala(aforoZoomActual+25);return} if(cmd==='aforo-fit'){aforoEscala(100);return} if(cmd==='aforo-double'){aforoEscala(200);return} if(cmd==='open-sheet'){const c=corridor(id);if(c&&!hasSheet(c))throw Error('Este corredor no tiene ficha de aforo en el estudio.');showSheet(id);return}
