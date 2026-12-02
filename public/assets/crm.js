@@ -143,6 +143,8 @@ async function api(path,options={}){
 async function loadAll(){
  const data=await api('/api/bootstrap');if(!data.corridors)data.corridors=window.VEO_DEMO_CORRIDORS||[];state.data=data;state.user=data.user;state.csrf=data.csrf;
  if(data.must_change_password||data.user?.must_change_password){passwordChangeScreen(true);return}
+ // Regreso desde el Dashboard de venta (u otra liga): /?vista=operacion abre directamente esa vista.
+ try{const v=new URLSearchParams(location.search).get('vista');if(v){if(['operacion','mapa','pipeline','predios','dashboard'].includes(v))state.view=v;history.replaceState(null,'',location.pathname)}}catch(_){}
  shell.classList.remove('hidden');loginRoot.innerHTML='';render();window.veoIdleReset?.();
  const gk=googleMapsJSKey();if(gk&&window.VEOGoogleMap)setTimeout(()=>loadGoogleMapsJS(gk).catch(()=>{}),state.view==='mapa'?0:1200);
 }
@@ -169,8 +171,6 @@ function renderNav(){
 document.addEventListener('veo-install-ready',()=>{if(state.data&&(state.view||'dashboard')==='dashboard')render()});
 // Cámaras Hikvision en vivo de los sitios en operación. Sólo Administrador y DG: el servidor
 // entrega la lista únicamente a esos roles y valida el rol en cada solicitud de video.
-// Dashboard de venta (app externa con acceso privado propio; no permite mostrarse dentro de otra página).
-const SALES_DASHBOARD_URL='https://white-water-29e8.idlefelix.workers.dev/';
 const canMonitor=()=>isAdmin()&&!!state.data?.cameras?.length;
 // Pauta de Navori del día en curso (VENTA / FILLER) de una pantalla: cliente, spots y slots de 10 s.
 function pautaHtml(p,tone){
@@ -239,7 +239,7 @@ function renderOperacion(){
  const aside=`<aside class="camx-side"><div class="camx-map-card"><div class="camx-map-head"><span class="page-kicker">UBICACIONES EN OPERACIÓN</span><span class="camx-map-legend"><i class="ok"></i>Con video<i class="off"></i>Sin video</span></div>
   <div id="camx-map" class="camx-map" data-pins='${E(JSON.stringify(opPins))}' role="img" aria-label="Mapa de ubicaciones en operación: ${withVideo} con video de ${opPins.length}"><div class="camx-map-empty">${opPins.length?'Cargando mapa…':'No hay predios en operación con ubicación.'}</div></div>
   <div class="camx-map-sum"><div><i class="ok"></i><b>${withVideo}</b><span>${withVideo===1?'Ubicación con video':'Ubicaciones con video'}</span></div><div><i class="off"></i><b>${opPins.length-withVideo}</b><span>Sin video</span></div><div><i class="all"></i><b>${opPins.length}</b><span>En operación</span></div></div></div></aside>`;
- return title('SITIOS EN OPERACIÓN','Cámaras en vivo','Lo que se ve hoy en las pantallas DOOH, directo desde las cámaras de cada sitio.',`<a class="btn btn-primary" href="${SALES_DASHBOARD_URL}" target="_blank" rel="noopener noreferrer" title="Abre el Dashboard de venta (acceso privado, con su propio inicio de sesión)">DASHBOARD DE VENTA ↗</a>`)+
+ return title('SITIOS EN OPERACIÓN','Cámaras en vivo','Lo que se ve hoy en las pantallas DOOH, directo desde las cámaras de cada sitio.',`<a class="btn btn-primary" href="/api/venta" title="Abre el Dashboard de venta en esta ventana (VEO inicia sesión por ti)">DASHBOARD DE VENTA →</a>`)+
  `<div class="camx-kpis">${kpi(icoPin,sites.size,sites.size===1?'Sitio':'Sitios','','1')}${kpi(icoCam,nCams,nCams===1?'Pantalla':'Pantallas','','2')}${kpi('<i class="camx-dot"></i>',`<span data-cam-live>0</span>/${nCams}`,'Cámaras en vivo',' data-cam-kpi','5')}${kpi(icoClock,'<span data-cam-now>--:--:--</span>','<span data-cam-today>Monterrey, NL</span>','','3')}</div>`+
  `<div class="camx-layout">${aside}<div class="camx-main"><div class="camx-sites">${[...sites].map(([site,cams],i)=>`<section class="camx-site" data-cam-site="${E(site)}">
    <header class="camx-site-head"><span class="camx-num">${i+1}</span><div class="camx-site-name"><h2>${E(site)}</h2><small>Monterrey, NL · ${cams.length} ${cams.length===1?'pantalla':'pantallas'}</small></div>

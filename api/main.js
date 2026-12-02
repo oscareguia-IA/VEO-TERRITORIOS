@@ -38,6 +38,7 @@ function qs(obj){const u=new URLSearchParams();for(const [k,v] of Object.entries
 const pgrest=require('../lib/pgrest.js');
 const hik=require('../lib/hikconnect.js');
 const navori=require('../lib/navori.js');
+const ventadash=require('../lib/ventadash.js');
 // Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
 async function camerasConPauta(){const cams=hik.cameraList();let p=null;try{p=await navori.pauta()}catch(e){console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120))}
  if(!p)return cams;
@@ -186,11 +187,21 @@ async function validateGeo(id,point){
 async function handle(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  const method=req.method||'GET';const parts=String(req.query.route||'').split('/').filter(Boolean);const key=parts.join('/');
- ensure(['GET','POST','PATCH','DELETE'].includes(method),'Método no permitido.',405);env();
+ ensure(['GET','POST','PATCH','DELETE'].includes(method)||(method==='PUT'&&parts[0]==='venta'),'Método no permitido.',405);env();
  if(method!=='GET')validateOrigin(req);
  if(key==='health'&&method==='GET'){await list('veo_users',{select:'id',limit:1});return {ok:true,service:'veo-territorios',mode:'multiusuario',database:'connected'};}
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
+ // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.
+ // Va antes del CSRF porque lo llaman las páginas del dashboard; exige sesión de Admin/DG y el origen ya se validó.
+ if(parts[0]==='venta'){
+  ensure(isAdm(me)&&!me.must_change_password,'El Dashboard de venta sólo está disponible para Administración.',403);
+  ensure(ventadash.configured(),'El Dashboard de venta no está configurado en el servidor.',503);
+  if(parts.length===1&&method==='GET'){const html=await ventadash.page();res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.end(html);return}
+  ensure(parts[1]==='api'&&['GET','PUT'].includes(method),'Ruta no permitida.',404);
+  const r=await ventadash.api('/'+parts.slice(1).join('/'),method,req.query,req.body);
+  res.statusCode=r.status;res.setHeader('Content-Type',r.type);res.setHeader('Cache-Control','no-store');res.end(r.body);return;
+ }
  // Intermediario REST de EZVIZ para el reproductor de cámaras (va antes del CSRF: lo llama la biblioteca del fabricante,
  // que no envía nuestro encabezado). Exige sesión de Admin/DG y el origen ya se validó arriba. Nunca se registran las URL (llevan tokens).
  if(parts[0]==='ezviz'){
@@ -362,6 +373,8 @@ async function handle(req,res){
  }
  throw codeError(404,'Ruta de API no encontrada.');
 }
-module.exports=async function(req,res){try{const data=await handle(req,res);if(!res.writableEnded)send(res,200,data===undefined?{ok:true}:data)}catch(e){const status=e.status||500;if(status>=500){console.error('VEO API',status,e.message);if(Sentry){Sentry.withScope(s=>{s.setTag('route',String(req.query?.route||''));s.setTag('method',req.method||'');s.setTag('status',String(status));Sentry.captureException(e)});await Sentry.flush(2000).catch(()=>{})}}if(!res.writableEnded)send(res,status,{detail:e.status?e.message:'Error interno del servidor.'})}};
+module.exports=async function(req,res){try{const data=await handle(req,res);if(!res.writableEnded)send(res,200,data===undefined?{ok:true}:data)}catch(e){const status=e.status||500;
+ // La página del Dashboard de venta se abre navegando: sin sesión o sin permiso se regresa a VEO (no a un JSON).
+ if(req.method==='GET'&&String(req.query?.route||'')==='venta'&&(status===401||status===403)&&!res.writableEnded){res.statusCode=302;res.setHeader('Location','/?vista=operacion');res.setHeader('Cache-Control','no-store');res.end();return}if(status>=500){console.error('VEO API',status,e.message);if(Sentry){Sentry.withScope(s=>{s.setTag('route',String(req.query?.route||''));s.setTag('method',req.method||'');s.setTag('status',String(status));Sentry.captureException(e)});await Sentry.flush(2000).catch(()=>{})}}if(!res.writableEnded)send(res,status,{detail:e.status?e.message:'Error interno del servidor.'})}};
 // Sólo para tests locales, no expone ninguna ruta adicional de servicio.
 module.exports._internal={handle,hashPassword,checkPassword,signedSession,decodeSession};

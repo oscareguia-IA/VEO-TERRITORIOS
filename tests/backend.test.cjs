@@ -701,3 +701,43 @@ test('navori: día en curso, sin Default media; VENTA y FILLER por pantalla con 
     assert.equal((await call('GET', 'pauta', { cookie: (await loginAs('sup')).cookie })).status, 403);
   } finally { navori._src.db = pgrest; navori._reset(); }
 });
+
+// ── Dashboard de venta (app externa) ──────────────────────────────
+test('dashboard de venta: VEO inicia sesión, sirve la página con regreso y sólo reenvía sus rutas (Admin/DG)', async () => {
+  resetDb();
+  const vd = require('../lib/ventadash.js'); vd._reset();
+  Object.assign(process.env, { DASHBOARD_VENTA_USER: 'analytics', DASHBOARD_VENTA_PASSWORD: 'clave-secreta-xyz', DASHBOARD_VENTA_URL: 'https://dash.example.workers.dev' });
+  const prev = global.fetch, seen = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    if (u.hostname !== 'dash.example.workers.dev') return prev(url, opts);
+    seen.push({ path: u.pathname + u.search, method: opts.method || 'GET', cookie: (opts.headers || {}).Cookie, body: opts.body ? String(opts.body) : '' });
+    const H = (o) => ({ get: k => o[k.toLowerCase()] ?? null, getSetCookie: () => o['set-cookie'] ? [o['set-cookie']] : [] });
+    if (u.pathname === '/login') return { status: 303, ok: false, headers: H({ location: '/', 'set-cookie': '__Host-veo=SESION1; Path=/; Secure; HttpOnly' }), text: async () => '' };
+    if (u.pathname === '/') return { status: 200, ok: true, headers: H({ 'content-type': 'text/html' }), text: async () => "<html><body><script>fetch('/api/inventory');fetch('/api/analytics/dashboard?'+q)</script></body></html>" };
+    return { status: 200, ok: true, headers: H({ 'content-type': 'application/json' }), arrayBuffer: async () => new TextEncoder().encode('{"ok":true}').buffer };
+  };
+  try {
+    await addUser('ana', 'admin'); await addUser('sup', 'supervisor');
+    const a = await loginAs('ana');
+    const pg = await call('GET', 'venta', { cookie: a.cookie });
+    assert.equal(pg.status, 200); assert.match(pg.headers['content-type'], /text\/html/);
+    assert.ok(pg.data.includes("'/api/venta/api/inventory'") && pg.data.includes("'/api/venta/api/analytics/dashboard?'"), 'rutas reescritas');
+    assert.ok(pg.data.includes('REGRESAR A VEO') && pg.data.includes('/?vista=operacion'), 'botón de regreso');
+    assert.ok(!pg.data.includes('clave-secreta-xyz') && !pg.data.includes('SESION1'), 'ni contraseña ni cookie llegan al navegador');
+    const login = seen.find(x => x.path === '/login'); assert.match(login.body, /username=analytics/);
+    assert.equal(seen.find(x => x.path === '/').cookie, '__Host-veo=SESION1');
+    assert.equal((await call('GET', 'venta/api/analytics/dashboard', { cookie: a.cookie, qs: { from: '2026-12-01', to: '2026-12-01' } })).status, 200);
+    assert.ok(seen.some(x => x.path === '/api/analytics/dashboard?from=2026-12-01&to=2026-12-01'));
+    const put = await call('PUT', 'venta/api/inventory', { cookie: a.cookie, body: { version: 1, state: {} } });
+    assert.equal(put.status, 200); assert.equal(seen.at(-1).method, 'PUT'); assert.equal(seen.at(-1).body, '{"version":1,"state":{}}');
+    assert.equal((await call('GET', 'venta/api/otra', { cookie: a.cookie })).status, 404, 'sólo rutas del dashboard');
+    assert.equal((await call('PUT', 'predios/1', { cookie: a.cookie, csrf: a.csrf, body: {} })).status, 405, 'PUT sólo para el dashboard');
+    const s = await loginAs('sup'); const deny = await call('GET', 'venta', { cookie: s.cookie });
+    assert.equal(deny.status, 302); assert.equal(deny.headers.location, '/?vista=operacion');
+    const anon = await call('GET', 'venta'); assert.equal(anon.status, 302, 'sin sesión regresa a VEO');
+  } finally {
+    global.fetch = prev; vd._reset();
+    for (const k of ['DASHBOARD_VENTA_USER', 'DASHBOARD_VENTA_PASSWORD', 'DASHBOARD_VENTA_URL']) delete process.env[k];
+  }
+});
