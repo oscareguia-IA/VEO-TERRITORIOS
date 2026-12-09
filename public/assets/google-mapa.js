@@ -25,7 +25,11 @@
     const stage=root.querySelector('.veo-lb-stage'),cap=root.querySelector('.veo-lb-cap'),count=root.querySelector('.veo-lb-count'),dots=root.querySelector('.veo-lb-dots');
     const show=n=>{i=(n+items.length)%items.length;const it=items[i];stage.querySelectorAll('video').forEach(v=>v.pause());
       stage.classList.remove('is-doc');
-      if(it.kind==='video'){stage.innerHTML=`<video src="${esc(it.full)}" controls playsinline autoplay></video>`}
+      if(it.kind==='video'){stage.innerHTML=`<video src="${esc(it.full)}" controls playsinline autoplay></video>`;
+        // Mantener el aspecto real del video (incl. verticales 9:16): al leer sus dimensiones
+        // fijamos la proporción del recuadro, para que nunca se estire ni se recorte.
+        const vid=stage.querySelector('video');
+        vid.addEventListener('loadedmetadata',()=>{if(vid.videoWidth&&vid.videoHeight)vid.style.aspectRatio=vid.videoWidth+' / '+vid.videoHeight},{once:true});}
       // Documentos del expediente: PDF dentro de la app; lo que el navegador no puede mostrar, con opción de descargar.
       else if(it.kind==='pdf'){stage.classList.add('is-doc');stage.innerHTML=`<iframe class="veo-lb-doc" src="${esc(it.full)}" title="${esc(it.name||'Documento')}"></iframe>`}
       else if(it.kind==='file'){stage.classList.add('is-doc');stage.innerHTML=`<div class="veo-lb-file"><div class="veo-lb-file-ico">▤</div><b>${esc(it.name||'Archivo')}</b><p>Este tipo de archivo no se puede mostrar dentro de VEO.</p><a class="btn btn-primary" href="${esc(it.full)}" target="_blank" rel="noopener">⤓ DESCARGAR ARCHIVO</a></div>`}
