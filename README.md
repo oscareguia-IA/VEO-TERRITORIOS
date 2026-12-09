@@ -22,6 +22,14 @@ Ver `.env.example`:
 | `SUPABASE_SECRET_KEY` | Clave secreta `sb_secret_…` (solo servidor) |
 | `VEO_SESSION_SECRET` | Firma de las sesiones (≥ 32 caracteres) |
 | `VEO_GOOGLE_MAPS_KEY` | Clave de Google Maps JavaScript API (restringida por dominio) |
+| `CRON_SECRET` | Agente de monitoreo: secreto (≥ 16 caracteres) que Vercel manda a la tarea programada |
+| `RESEND_API_KEY` | Agente de monitoreo: clave de Resend para mandar el correo |
+| `VEO_AGENTE_PARA` | Agente de monitoreo: destinatarios, separados por coma |
+| `VEO_AGENTE_DE` | Agente de monitoreo (opcional): remitente con dominio validado en Resend, p. ej. `VEO Territorios <alertas@tudominio.mx>` |
+
+### Agente de monitoreo (resumen diario por correo)
+
+`lib/agente.js`. La tarea programada de `vercel.json` llama `GET /api/agente/diario` todos los días a las 14:00 UTC (8:00 en Monterrey). Revisa pantallas (Navori, día anterior), cámaras, CRM y expedientes, y manda un correo con Resend. Sólo lee datos. Vista previa sin mandar correo: `/api/agente/vista-previa` con sesión de Administración o DG.
 
 ## Base de datos
 

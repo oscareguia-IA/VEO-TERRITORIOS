@@ -777,3 +777,98 @@ test('reporte: cada foto trae liga directa firmada (sin redirección) para la pr
     assert.ok(!r.data.predios.some(p => JSON.stringify(p).includes('secreto-prueba')));
   } finally { for (const k of ['SPACES_ACCESS_KEY_ID', 'SPACES_SECRET_ACCESS_KEY', 'SPACES_BUCKET', 'SPACES_REGION', 'SPACES_PREFIX']) delete process.env[k]; }
 });
+
+// ── Agente de monitoreo (resumen diario por correo) ─────────────
+function agenteFalso({ camaraCaida = false } = {}) {
+  const ag = require('../lib/agente.js'), prev = { ...ag._src }, enviados = [];
+  const ahora = new Date('2026-12-09T14:00:00Z');
+  const pantalla = (fecha, g, spots, horas, venta = 0) => ({ fecha, pantalla: g, venta, filler: spots, spots, horas });
+  const filas = [];
+  for (const f of ['2026-12-05', '2026-12-06', '2026-12-07']) filas.push(pantalla(f, 'LIN_ORI', 6000, 17), pantalla(f, 'RC_ORI', 6000, 17));
+  filas.push(pantalla('2026-12-08', 'LIN_ORI', 7000, 19, 500), pantalla('2026-12-08', 'RC_ORI', 1000, 3)); // RC_ORI se cae; LIN_ORI sobrecupo
+  Object.assign(ag._src, {
+    now: () => ahora,
+    db: { raw: async sql => {
+      if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
+      if (sql.includes('navori_analytics')) return filas;
+      if (sql.includes('as ayer')) return [{ ayer: '2026-12-08' }];
+      if (sql.includes('from veo_predios')) return [
+        { id: 1, code: 'VEO-11-00011', alias: 'CNCI <b>', phase: 'EN_OPERACION', permiso_status: 'autorizado', clausula_condicional: true, broker_id: 2, broker: 'BETO', ultimo_movimiento: '2026-11-01T00:00:00Z', docs: ['contrato', 'memoria_calculo', 'factibilidad_electrica'] },
+        { id: 2, code: 'VEO-06-00015', alias: 'Morones', phase: 'PRIMER_CONTACTO', permiso_status: 'rechazado', clausula_condicional: false, broker_id: null, broker: null, ultimo_movimiento: '2026-11-20T00:00:00Z', docs: [] },
+      ];
+      if (sql.includes('from veo_activity')) return [{ kind: 'alta', detail: 'Nuevo predio VEO-06-00015', user_name: 'BETO', created_at: '2026-12-09T01:00:00Z', code: 'VEO-06-00015', alias: 'Morones' }];
+      if (sql.includes('from veo_requests')) return [{ code: 'VEO-06-00015', alias: 'Morones', from_phase: 'PRIMER_CONTACTO', to_phase: 'SEGUIMIENTO', requester_name: 'BETO', created_at: '2026-12-05T14:00:00Z' }];
+      throw new Error('consulta inesperada');
+    } },
+    hik: { configured: () => true, cameraList: () => [{ id: 'lincoln-oriente', site: 'Av. Lincoln', view: 'Oriente', navori: 'LIN_ORI' }, { id: 'rc-oriente', site: 'Av. Ruiz Cortines', view: 'Oriente', navori: 'RC_ORI' }],
+      getCameraStream: async id => ({ source: camaraCaida && id === 'rc-oriente' ? 'error' : 'live' }) },
+    fetch: async (url, init) => { enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) }; },
+  });
+  return { ag, enviados, restaurar: () => Object.assign(ag._src, prev) };
+}
+
+test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendientes del CRM', async () => {
+  const { ag, restaurar } = agenteFalso({ camaraCaida: true });
+  try {
+    const r = await ag.reporte();
+    const t = r.alertas.map(a => `${a.nivel}|${a.area}|${a.texto}`).join('\n');
+    assert.match(t, /alta\|Pantallas\|RC_ORI: ayer reprodujo 1,000 spots/);
+    assert.match(t, /media\|Pantallas\|LIN_ORI: programación al 116 %/);
+    assert.match(t, /alta\|Cámaras\|Av\. Ruiz Cortines · Oriente/);
+    assert.match(t, /alta\|Predios\|VEO-11-00011 .*EN OPERACIÓN con el expediente incompleto: falta Programa de obra/);
+    assert.match(t, /alta\|Predios\|VEO-06-00015 Morones: el permiso municipal fue rechazado/);
+    assert.match(t, /media\|Predios\|VEO-06-00015 Morones no tiene broker/);
+    assert.match(t, /media\|CRM\|.*lleva 4 días sin respuesta/);
+    assert.match(t, /media\|CRM\|1 predio lleva más de 14 días sin movimiento/, 'el predio en operación no cuenta como estancado');
+    assert.equal(r.alertas[0].nivel, 'alta', 'urgentes primero');
+    const h = ag.html(r);
+    assert.ok(h.includes('CNCI &lt;b&gt;') && !h.includes('CNCI <b>'), 'el texto de los predios se escapa');
+  } finally { restaurar(); }
+});
+
+test('agente: más de 24 h reproducidas en un día se marca como dato no confiable, no como sobrecupo', () => {
+  const ag = require('../lib/agente.js');
+  const r = ag.analizar({ ayer: '2026-12-07', generado: '2026-12-08T14:00:00Z', camaras: null, sync: null, predios: [], actividad: [], solicitudes: [], errores: [],
+    pantallas: [{ fecha: '2026-12-07', pantalla: 'LIN_ORI', venta: 0, filler: 12504, spots: 9000, horas: 34.9 }] });
+  assert.equal(r.alertas.length, 1);
+  assert.match(r.alertas[0].texto, /más de 24 horas reproducidas en un día: LIN_ORI \(34\.9 h\)/);
+  assert.ok(ag.html(r).includes('193 % *'));
+});
+
+test('agente: la tarea programada exige CRON_SECRET y manda el correo con Resend', async () => {
+  resetDb();
+  const { enviados, restaurar } = agenteFalso();
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { CRON_SECRET: 'c'.repeat(32), RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx, ventas@veo.mx' });
+  try {
+    assert.equal((await call('GET', 'agente/diario')).status, 401, 'sin secreto');
+    assert.equal((await call('GET', 'agente/diario', { extra: { authorization: 'Bearer otro' } })).status, 401, 'secreto equivocado');
+    const r = await call('GET', 'agente/diario', { extra: { authorization: 'Bearer ' + 'c'.repeat(32) } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(enviados.length, 1);
+    const e = enviados[0];
+    assert.equal(e.url, 'https://api.resend.com/emails');
+    assert.equal(e.init.headers.Authorization, 'Bearer re_prueba');
+    assert.deepEqual(e.body.to, ['dg@veo.mx', 'ventas@veo.mx']);
+    assert.match(e.body.subject, /^VEO Territorios · Resumen del 9 dic · \d+ alertas/);
+    assert.ok(e.body.html.includes('Resumen diario') && e.body.text.includes('ALERTAS'));
+    delete process.env.CRON_SECRET;
+    assert.equal((await call('GET', 'agente/diario', { extra: { authorization: 'Bearer ' } })).status, 401, 'sin CRON_SECRET configurado nunca corre');
+  } finally { restaurar(); for (const k of ['CRON_SECRET', 'RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: la vista previa es sólo para Administración y DG y no manda correo', async () => {
+  resetDb();
+  const { enviados, restaurar } = agenteFalso();
+  try {
+    await addUser('ana', 'admin'); await addUser('sofi', 'supervisor');
+    const s = await loginAs('sofi');
+    assert.equal((await call('GET', 'agente/vista-previa', { cookie: s.cookie })).status, 403);
+    const a = await loginAs('ana');
+    const r = await call('GET', 'agente/vista-previa', { cookie: a.cookie });
+    assert.equal(r.status, 200);
+    assert.match(r.headers['content-type'], /text\/html/);
+    assert.ok(String(r.data).includes('Resumen diario · VEO Territorios'));
+    assert.equal(enviados.length, 0);
+  } finally { restaurar(); }
+});

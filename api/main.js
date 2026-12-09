@@ -41,6 +41,7 @@ const pgrest=require('../lib/pgrest.js');
 const hik=require('../lib/hikconnect.js');
 const navori=require('../lib/navori.js');
 const ventadash=require('../lib/ventadash.js');
+const agente=require('../lib/agente.js');
 // Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
 async function camerasConPauta(){const cams=hik.cameraList();let p=null;try{p=await navori.pauta()}catch(e){console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120))}
  if(!p)return cams;
@@ -192,6 +193,9 @@ async function handle(req,res){
  ensure(['GET','POST','PATCH','DELETE'].includes(method)||(method==='PUT'&&parts[0]==='venta'),'Método no permitido.',405);env();
  if(method!=='GET')validateOrigin(req);
  if(key==='health'&&method==='GET'){await list('veo_users',{select:'id',limit:1});return {ok:true,service:'veo-territorios',mode:'multiusuario',database:'connected'};}
+ // Agente de monitoreo (resumen diario por correo): lo llama la tarea programada de Vercel (vercel.json → crons)
+ // con «Authorization: Bearer CRON_SECRET». Sin sesión de usuario; sólo lee datos y manda el correo.
+ if(key==='agente/diario'&&method==='GET'){const s=String(process.env.CRON_SECRET||'').trim(),x=Buffer.from(String(req.headers.authorization||'')),y=Buffer.from('Bearer '+s);ensure(s.length>=16&&x.length===y.length&&crypto.timingSafeEqual(x,y),'No autorizado.',401);return agente.diario();}
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
  // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.
@@ -213,6 +217,8 @@ async function handle(req,res){
   res.statusCode=r.status;res.setHeader('Content-Type',r.type);res.setHeader('Cache-Control','no-store');res.end(r.body);return;
  }
  if(method!=='GET')ensure(req.headers['x-csrf-token']===csrf,'Token de seguridad inválido. Recarga la aplicación.',403);
+ // Vista previa del resumen diario del agente (no manda correo): /api/agente/vista-previa, sólo Administración y DG.
+ if(key==='agente/vista-previa'&&method==='GET'){ensure(isAdm(me)&&!me.must_change_password,'La vista previa del agente sólo está disponible para Administración y DG.',403);const r=await agente.reporte();res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src data:");res.end(agente.html(r));return}
  if(method!=='GET')await writeLimit(me,key,res);
  const b=req.body||{};
  if(key==='logout'&&method==='POST'){clearSession(res);return {ok:true}}
