@@ -782,15 +782,20 @@ test('reporte: cada foto trae liga directa firmada (sin redirección) para la pr
 function agenteFalso({ camaraCaida = false } = {}) {
   const ag = require('../lib/agente.js'), prev = { ...ag._src }, enviados = [];
   const ahora = new Date('2026-12-09T14:00:00Z');
-  const pantalla = (fecha, g, spots, horas, venta = 0) => ({ fecha, pantalla: g, venta, filler: spots, spots, horas });
-  const filas = [];
-  for (const f of ['2026-12-05', '2026-12-06', '2026-12-07']) filas.push(pantalla(f, 'LIN_ORI', 6000, 17), pantalla(f, 'RC_ORI', 6000, 17));
-  filas.push(pantalla('2026-12-08', 'LIN_ORI', 7000, 19, 500), pantalla('2026-12-08', 'RC_ORI', 1000, 3)); // RC_ORI se cae; LIN_ORI sobrecupo
+  // LIN_ORI: sobrecupo (7,500 de 6,480 slots). RC_ORI: sólo 3 h reproducidas (posible pantalla apagada).
+  const pantallas = [{ pantalla: 'LIN_ORI', horas: 17, sincronizado: '2026-12-09T05:00:00Z' }, { pantalla: 'RC_ORI', horas: 3, sincronizado: '2026-12-09T05:00:00Z' }];
+  const clientes = [
+    { pantalla: 'LIN_ORI', tipo: 'venta', cliente: 'BEBIDAS MUNDIALES', spots: 500, slots: 500 },
+    { pantalla: 'LIN_ORI', tipo: 'filler', cliente: 'INFO7', spots: 3000, slots: 7000 },
+    { pantalla: 'RC_ORI', tipo: 'filler', cliente: 'VEO', spots: 900, slots: 1000 },
+  ];
+  const consultas = [];
   Object.assign(ag._src, {
     now: () => ahora,
-    db: { raw: async sql => {
+    db: { raw: async (sql, vals) => {
       if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
-      if (sql.includes('navori_analytics')) return filas;
+      if (sql.includes('as cliente')) { consultas.push(vals); return clientes; }
+      if (sql.includes('as sincronizado')) { consultas.push(vals); return pantallas; }
       if (sql.includes('as ayer')) return [{ ayer: '2026-12-08' }];
       if (sql.includes('from veo_predios')) return [
         { id: 1, code: 'VEO-11-00011', alias: 'CNCI <b>', phase: 'EN_OPERACION', permiso_status: 'autorizado', clausula_condicional: true, broker_id: 2, broker: 'BETO', ultimo_movimiento: '2026-11-01T00:00:00Z', docs: ['contrato', 'memoria_calculo', 'factibilidad_electrica'] },
@@ -804,15 +809,16 @@ function agenteFalso({ camaraCaida = false } = {}) {
       getCameraStream: async id => ({ source: camaraCaida && id === 'rc-oriente' ? 'error' : 'live' }) },
     fetch: async (url, init) => { enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) }; },
   });
-  return { ag, enviados, restaurar: () => Object.assign(ag._src, prev) };
+  return { ag, enviados, consultas, restaurar: () => Object.assign(ag._src, prev) };
 }
 
 test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendientes del CRM', async () => {
-  const { ag, restaurar } = agenteFalso({ camaraCaida: true });
+  const { ag, consultas, restaurar } = agenteFalso({ camaraCaida: true });
   try {
     const r = await ag.reporte();
+    assert.deepEqual(consultas, [['2026-12-08'], ['2026-12-08']], 'Navori se consulta del día de ayer');
     const t = r.alertas.map(a => `${a.nivel}|${a.area}|${a.texto}`).join('\n');
-    assert.match(t, /alta\|Pantallas\|RC_ORI: ayer reprodujo 1,000 spots/);
+    assert.match(t, /alta\|Pantallas\|RC_ORI: ayer sólo reprodujo 3 h/);
     assert.match(t, /media\|Pantallas\|LIN_ORI: programación al 116 %/);
     assert.match(t, /alta\|Cámaras\|Av\. Ruiz Cortines · Oriente/);
     assert.match(t, /alta\|Predios\|VEO-11-00011 .*EN OPERACIÓN con el expediente incompleto: falta Programa de obra/);
@@ -823,16 +829,23 @@ test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendien
     assert.equal(r.alertas[0].nivel, 'alta', 'urgentes primero');
     const h = ag.html(r);
     assert.ok(h.includes('CNCI &lt;b&gt;') && !h.includes('CNCI <b>'), 'el texto de los predios se escapa');
+    const lin = r.pantallas.find(p => p.pantalla === 'LIN_ORI');
+    assert.deepEqual([lin.totalVenta.slots, lin.totalFiller.slots, lin.usados, lin.libre, lin.pct], [500, 7000, 7500, 0, 116]);
+    assert.ok(h.includes('BEBIDAS MUNDIALES') && h.includes('Total VENTA') && h.includes('Total FILLER'), 'clientes de venta y filler en el correo');
+    assert.match(ag.texto(r), /VENTA · BEBIDAS MUNDIALES: 500 spots · 500 slots/);
+    await ag.reporte('2026-12-01');
+    assert.deepEqual(consultas.slice(-2), [['2026-12-01'], ['2026-12-01']], 'la vista previa puede pedir otro día');
   } finally { restaurar(); }
 });
 
 test('agente: más de 24 h reproducidas en un día se marca como dato no confiable, no como sobrecupo', () => {
   const ag = require('../lib/agente.js');
   const r = ag.analizar({ ayer: '2026-12-07', generado: '2026-12-08T14:00:00Z', camaras: null, sync: null, predios: [], actividad: [], solicitudes: [], errores: [],
-    pantallas: [{ fecha: '2026-12-07', pantalla: 'LIN_ORI', venta: 0, filler: 12504, spots: 9000, horas: 34.9 }] });
-  assert.equal(r.alertas.length, 1);
-  assert.match(r.alertas[0].texto, /más de 24 horas reproducidas en un día: LIN_ORI \(34\.9 h\)/);
-  assert.ok(ag.html(r).includes('193 % *'));
+    pantallas: [{ pantalla: 'LIN_ORI', horas: 34.9 }], clientes: [{ pantalla: 'LIN_ORI', tipo: 'filler', cliente: 'INFO7', spots: 9000, slots: 12504 }] });
+  const t = r.alertas.map(a => a.texto).join('\n');
+  assert.match(t, /más de 24 horas reproducidas en un día: LIN_ORI \(34\.9 h\)/);
+  assert.doesNotMatch(t, /LIN_ORI: programación al/, 'no se reporta como sobrecupo');
+  assert.ok(ag.html(r).includes('193 %</b> <span') && ag.html(r).includes('no confiable: 34.9 h'));
 });
 
 test('agente: la tarea programada exige CRON_SECRET y manda el correo con Resend', async () => {

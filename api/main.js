@@ -218,7 +218,7 @@ async function handle(req,res){
  }
  if(method!=='GET')ensure(req.headers['x-csrf-token']===csrf,'Token de seguridad inválido. Recarga la aplicación.',403);
  // Vista previa del resumen diario del agente (no manda correo): /api/agente/vista-previa, sólo Administración y DG.
- if(key==='agente/vista-previa'&&method==='GET'){ensure(isAdm(me)&&!me.must_change_password,'La vista previa del agente sólo está disponible para Administración y DG.',403);const r=await agente.reporte();res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src data:");res.end(agente.html(r));return}
+ if(key==='agente/vista-previa'&&method==='GET'){ensure(isAdm(me)&&!me.must_change_password,'La vista previa del agente sólo está disponible para Administración y DG.',403);const r=await agente.reporte(req.query?.fecha);res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src data:");res.end(agente.html(r));return}
  if(method!=='GET')await writeLimit(me,key,res);
  const b=req.body||{};
  if(key==='logout'&&method==='POST'){clearSession(res);return {ok:true}}
