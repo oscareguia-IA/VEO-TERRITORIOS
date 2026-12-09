@@ -31,7 +31,7 @@ Ver `.env.example`:
 
 `lib/agente.js`. La tarea programada de `vercel.json` llama `GET /api/agente/diario` todos los días a las 14:00 UTC (8:00 en Monterrey). Revisa pantallas (Navori, día anterior), cámaras, CRM y expedientes, y manda un correo con Resend. Sólo lee datos. Vista previa sin mandar correo: `/api/agente/vista-previa` (o `?fecha=AAAA-MM-DD` para otro día) con sesión de Administración o DG.
 
-Ojo con Navori: la sincronización vuelve a bajar cada día la noche siguiente y le suma las reproducciones del día nuevo, así que en la base los días ya cerrados quedan al doble (más de 24 h por pantalla). A las 8:00 el día de ayer todavía tiene su lectura buena de las 23:00; el agente marca como «no confiable» cualquier día con más de 24 h.
+Ojo con Navori: la sincronización vuelve a bajar cada día la noche siguiente y le suma las reproducciones del día nuevo, así que en la base los días ya cerrados quedan al doble (más de 24 h por pantalla). A las 8:00 el día de ayer todavía tiene su lectura buena de las 23:00; el agente marca como «no confiable» cualquier día con más de 24 h. Para que el correo muestre exactamente lo que había a las 23:59, pg_cron guarda cada noche un corte en `veo_navori_cierre` (`db/migraciones/20261208_corte_navori.sql`); el agente lee ese corte y, si no existe, usa la lectura actual y lo avisa.
 
 ## Base de datos
 

@@ -779,7 +779,7 @@ test('reporte: cada foto trae liga directa firmada (sin redirección) para la pr
 });
 
 // ── Agente de monitoreo (resumen diario por correo) ─────────────
-function agenteFalso({ camaraCaida = false } = {}) {
+function agenteFalso({ camaraCaida = false, corte = null } = {}) {
   const ag = require('../lib/agente.js'), prev = { ...ag._src }, enviados = [];
   const ahora = new Date('2026-12-09T14:00:00Z');
   // LIN_ORI: sobrecupo (7,500 de 6,480 slots). RC_ORI: sólo 3 h reproducidas (posible pantalla apagada).
@@ -793,6 +793,7 @@ function agenteFalso({ camaraCaida = false } = {}) {
   Object.assign(ag._src, {
     now: () => ahora,
     db: { raw: async (sql, vals) => {
+      if (sql.includes('veo_navori_cierre')) { if (!corte) throw Object.assign(new Error('relation "veo_navori_cierre" does not exist'), { code: '42P01' }); return corte; }
       if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
       if (sql.includes('as cliente')) { consultas.push(vals); return clientes; }
       if (sql.includes('as sincronizado')) { consultas.push(vals); return pantallas; }
@@ -825,6 +826,7 @@ test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendien
     assert.match(t, /alta\|Predios\|VEO-06-00015 Morones: el permiso municipal fue rechazado/);
     assert.match(t, /media\|Predios\|VEO-06-00015 Morones no tiene broker/);
     assert.match(t, /media\|CRM\|.*lleva 4 días sin respuesta/);
+    assert.match(t, /media\|Pantallas\|No hay corte de las 23:59/, 'sin corte se avisa que es la lectura actual');
     assert.match(t, /media\|CRM\|1 predio lleva más de 14 días sin movimiento/, 'el predio en operación no cuenta como estancado');
     assert.equal(r.alertas[0].nivel, 'alta', 'urgentes primero');
     const h = ag.html(r);
@@ -883,5 +885,23 @@ test('agente: la vista previa es sólo para Administración y DG y no manda corr
     assert.match(r.headers['content-type'], /text\/html/);
     assert.ok(String(r.data).includes('Resumen diario · VEO Territorios'));
     assert.equal(enviados.length, 0);
+  } finally { restaurar(); }
+});
+
+test('agente: las pantallas salen del corte de las 23:59 del día anterior, no de la lectura actual de Navori', async () => {
+  const corte = [
+    { pantalla: 'LIN_ORI', horas: 16.9, sincronizado: '2026-12-09T05:00:00Z', capturado_at: '2026-12-09T05:59:00Z', clientes: [{ tipo: 'filler', cliente: 'INFO7', spots: 1105, slots: 2366 }] },
+    { pantalla: 'RC_ORI', horas: 15.9, sincronizado: '2026-12-09T05:00:00Z', capturado_at: '2026-12-09T05:59:01Z', clientes: [{ tipo: 'venta', cliente: 'BEBIDAS MUNDIALES', spots: 478, slots: 478 }, { tipo: 'filler', cliente: 'VEO', spots: 245, slots: 426 }] },
+  ];
+  const { ag, consultas, restaurar } = agenteFalso({ corte });
+  try {
+    const r = await ag.reporte();
+    assert.equal(r.fuente, 'corte');
+    assert.equal(consultas.length, 0, 'no se lee navori_analytics cuando hay corte');
+    const rc = r.pantallas.find(p => p.pantalla === 'RC_ORI');
+    assert.deepEqual([rc.totalVenta.slots, rc.totalFiller.slots, rc.usados], [478, 426, 904]);
+    assert.ok(!r.alertas.some(a => /No hay corte/.test(a.texto)));
+    assert.ok(ag.html(r).includes('Corte de las 23:59'));
+    assert.match(ag.texto(r), /corte de las 23:59/);
   } finally { restaurar(); }
 });
