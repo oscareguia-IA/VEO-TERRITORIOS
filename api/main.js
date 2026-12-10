@@ -227,7 +227,7 @@ async function handle(req,res){
  if(key==='agente/diario'&&method==='GET'){const auth=Buffer.from(String(req.headers.authorization||''));
   // Autoriza el cron de Vercel (CRON_SECRET) o el disparador externo de GitHub Actions (AGENTE_TRIGGER_TOKEN).
   const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
-  ensure(ok,'No autorizado.',401);return agente.diario();}
+  ensure(ok,'No autorizado.',401);const solo=String(req.query.solo||'').trim();return agente.diario(solo?{solo}:{});}
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
  // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.
