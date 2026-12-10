@@ -298,6 +298,8 @@ async function handle(req,res){
   ensure(isAdm(me),'Sólo Administración y DG gestionan los destinatarios del agente.',403);
   await ensureAgenteTabla();
   if(parts.length===2&&method==='GET')return {destinatarios:await list('veo_agente_destinatarios',{order:'id.asc'})};
+  // «Enviar ahora»: lee los destinatarios activos y manda a cada uno su correo con sólo sus secciones.
+  if(parts[2]==='enviar-ahora'&&method==='POST'){const envio=await agente.diario();await audit(me,null,'agente',`Envío manual del resumen del agente (${envio.enviado?.para??0} destinatario(s))`);return envio;}
   if(parts.length===2&&method==='POST'){
    const email=String(b.email||'').trim().toLowerCase();ensure(EMAIL_RX.test(email)&&email.length<=200,'Correo electrónico no válido.');
    const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;

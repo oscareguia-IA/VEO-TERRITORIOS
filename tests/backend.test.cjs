@@ -939,6 +939,30 @@ test('agente: alta, edición y baja de destinatarios desde la app (sólo Admin/D
   } finally { restaurar(); }
 });
 
+test('agente: «enviar ahora» (Admin/DG) lee la base y manda a cada destinatario su correo', async () => {
+  resetDb();
+  const appDest = [
+    { email: 'oscar_eguia@vantamedia.mx', nombre: '', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true },
+    { email: 'dg@veo.mx', nombre: 'Dani', activo: true, ver_alertas: true, ver_cierre: false, ver_hoy: false, ver_estatus: false, ver_crm: true, ver_predios: false },
+  ];
+  const { enviados, restaurar } = agenteFalso({ appDest });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'respaldo@veo.mx' });
+  try {
+    await addUser('ana', 'admin'); await addUser('beto', 'broker');
+    const b = await loginAs('beto');
+    assert.equal((await call('POST', 'agente/destinatarios/enviar-ahora', { cookie: b.cookie, csrf: b.csrf, body: {} })).status, 403, 'un broker no puede disparar el envío');
+    const a = await loginAs('ana');
+    const r = await call('POST', 'agente/destinatarios/enviar-ahora', { cookie: a.cookie, csrf: a.csrf, body: {} });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.enviado.fuente, 'app');
+    assert.equal(r.data.enviado.para, 2, 'un correo por destinatario activo');
+    assert.equal(enviados.length, 2);
+    const osc = enviados.find(e => e.body.to[0] === 'oscar_eguia@vantamedia.mx');
+    assert.ok(osc.body.html.includes('¡Hola, Oscar!'), 'saludo con el primer nombre del correo');
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
 test('agente: la vista previa es sólo para Administración y DG y no manda correo', async () => {
   resetDb();
   const { enviados, restaurar } = agenteFalso();
