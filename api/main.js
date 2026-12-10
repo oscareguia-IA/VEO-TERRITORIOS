@@ -224,7 +224,10 @@ async function handle(req,res){
  if(key==='health'&&method==='GET'){await list('veo_users',{select:'id',limit:1});return {ok:true,service:'veo-territorios',mode:'multiusuario',database:'connected'};}
  // Agente de monitoreo (resumen diario por correo): lo llama la tarea programada de Vercel (vercel.json → crons)
  // con «Authorization: Bearer CRON_SECRET». Sin sesión de usuario; sólo lee datos y manda el correo.
- if(key==='agente/diario'&&method==='GET'){const s=String(process.env.CRON_SECRET||'').trim(),x=Buffer.from(String(req.headers.authorization||'')),y=Buffer.from('Bearer '+s);ensure(s.length>=16&&x.length===y.length&&crypto.timingSafeEqual(x,y),'No autorizado.',401);return agente.diario();}
+ if(key==='agente/diario'&&method==='GET'){const auth=Buffer.from(String(req.headers.authorization||''));
+  // Autoriza el cron de Vercel (CRON_SECRET) o el disparador externo de GitHub Actions (AGENTE_TRIGGER_TOKEN).
+  const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
+  ensure(ok,'No autorizado.',401);return agente.diario();}
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
  // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.

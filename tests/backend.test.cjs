@@ -873,6 +873,21 @@ test('agente: la tarea programada exige CRON_SECRET y manda el correo con Resend
   } finally { restaurar(); for (const k of ['CRON_SECRET', 'RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
 });
 
+test('agente: el disparador externo (AGENTE_TRIGGER_TOKEN) también autoriza /agente/diario', async () => {
+  resetDb();
+  const { enviados, restaurar } = agenteFalso();
+  const prevEnv = { ...process.env };
+  const tok = 't'.repeat(40);
+  delete process.env.CRON_SECRET;
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx', AGENTE_TRIGGER_TOKEN: tok });
+  try {
+    assert.equal((await call('GET', 'agente/diario', { extra: { authorization: 'Bearer malo' } })).status, 401, 'token equivocado');
+    const r = await call('GET', 'agente/diario', { extra: { authorization: 'Bearer ' + tok } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(enviados.length, 1, 'el disparador externo manda el correo');
+  } finally { restaurar(); for (const k of ['CRON_SECRET', 'RESEND_API_KEY', 'VEO_AGENTE_PARA', 'AGENTE_TRIGGER_TOKEN']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
 test('agente: con destinatarios dados de alta en la app, manda un correo personalizado por persona', async () => {
   const appDest = [
     { email: 'dg@veo.mx', nombre: 'Dani', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true },
