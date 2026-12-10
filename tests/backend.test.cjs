@@ -890,10 +890,26 @@ test('agente: con destinatarios dados de alta en la app, manda un correo persona
     assert.ok(dg && pan, 'cada quien recibe su propio correo');
     assert.ok(dg.body.html.includes('¡Hola, Dani!'), 'saludo personalizado con el nombre');
     assert.ok(dg.body.html.includes('Resumen del CRM') && dg.body.html.includes('Estatus operativo de las pantallas'), 'DG recibe todas las secciones');
-    assert.ok(pan.body.html.includes('¡Hola!') && !pan.body.html.includes('¡Hola,'), 'sin nombre, saludo genérico');
+    assert.ok(pan.body.html.includes('¡Hola, Pantallas!'), 'sin nombre, se usa el primer nombre del correo');
     assert.ok(pan.body.html.includes('Pantallas · cierre de ayer'), 'pantallas recibe el cierre que pidió');
     assert.ok(!pan.body.html.includes('Resumen del CRM') && !pan.body.html.includes('Puntos de atención'), 'pantallas no recibe las secciones que desmarcó');
   } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: primer nombre desde el correo y frase del día variable', () => {
+  const ag = require('../lib/agente.js');
+  assert.equal(ag.nombreDeEmail('oscar_eguia@vantamedia.mx'), 'Oscar');
+  assert.equal(ag.nombreDeEmail('ANA.LOPEZ@veo.mx'), 'Ana');
+  assert.equal(ag.nombreDeEmail('dg@veo.mx'), 'Dg');
+  assert.equal(ag.nombreDeEmail(''), '');
+  // Determinista por día (misma frase todo el día) y cambia de un día a otro.
+  const f1 = ag.fraseDelDia('2026-12-09T14:00:00Z'), f1b = ag.fraseDelDia('2026-12-09T23:00:00Z');
+  const f2 = ag.fraseDelDia('2026-12-10T14:00:00Z');
+  assert.equal(f1, f1b, 'la frase no cambia dentro del mismo día');
+  assert.ok(typeof f1 === 'string' && f1.length > 0);
+  // En al menos una semana hay variación de frase.
+  const semana = [9, 10, 11, 12, 13, 14, 15].map(d => ag.fraseDelDia(`2026-12-${String(d).padStart(2, '0')}T14:00:00Z`));
+  assert.ok(new Set(semana).size >= 3, 'las frases varían a lo largo de la semana');
 });
 
 test('agente: alta, edición y baja de destinatarios desde la app (sólo Admin/DG)', async () => {

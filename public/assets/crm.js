@@ -1062,7 +1062,7 @@ document.addEventListener('input',ev=>{
 document.addEventListener('focusin',ev=>{
  if(ev.target?.id==='picker-corridor-query')pickerCorridorOptions(ev.target.value.replace(/^\d{2}\s*·\s*/,''));
 });
-document.addEventListener('submit',async ev=>{const form=ev.target.closest('form[data-form]');if(!form)return;ev.preventDefault();const btn=form.querySelector('[type="submit"]');if(btn){btn.disabled=true;btn.dataset.old=btn.textContent;btn.textContent='PROCESANDO…'}try{await forms(form)}catch(e){toast(e.message,true);if(btn){btn.disabled=false;btn.textContent=btn.dataset.old}}});
+document.addEventListener('submit',async ev=>{const form=ev.target.closest('form[data-form]');if(!form)return;ev.preventDefault();const btn=form.querySelector('[type="submit"]');if(btn){btn.disabled=true;btn.dataset.old=btn.textContent;btn.textContent='PROCESANDO…'}try{await forms(form)}catch(e){toast(e.message,true)}finally{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=btn.dataset.old||btn.textContent}}});
 // Cierre de sesión por inactividad: 15 minutos sin tocar, escribir ni desplazarse.
 // El servidor aplica el mismo límite (la cookie se renueva en cada petición y con /api/ping).
 (function(){
