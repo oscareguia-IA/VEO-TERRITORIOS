@@ -790,9 +790,25 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null } = {})
     { pantalla: 'RC_ORI', tipo: 'filler', cliente: 'VEO', spots: 900, slots: 1000 },
   ];
   const consultas = [];
+  const envios = new Map(); // candado idempotente simulado: fecha -> { fecha, para, resend_id }
   Object.assign(ag._src, {
     now: () => ahora,
     db: { raw: async (sql, vals) => {
+      // Candado del envío diario (veo_agente_envios).
+      if (sql.includes('insert into veo_agente_envios') && sql.includes('do nothing')) {
+        if (envios.has(vals[0])) return [];
+        envios.set(vals[0], { fecha: vals[0], para: null, resend_id: null });
+        return [{ fecha: vals[0] }];
+      }
+      if (sql.includes('insert into veo_agente_envios') && sql.includes('do update')) {
+        envios.set(vals[0], { fecha: vals[0], para: vals[1], resend_id: vals[2] });
+        return [];
+      }
+      if (sql.includes('delete from veo_agente_envios')) {
+        const row = envios.get(vals[0]);
+        if (row && row.resend_id == null) envios.delete(vals[0]);
+        return [];
+      }
       if (sql.includes('from veo_agente_destinatarios')) return appDest || [];
       if (sql.includes('veo_navori_cierre')) { if (!corte) throw Object.assign(new Error('relation "veo_navori_cierre" does not exist'), { code: '42P01' }); return corte; }
       if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
@@ -811,7 +827,7 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null } = {})
       getCameraStream: async id => ({ source: camaraCaida && id === 'rc-oriente' ? 'error' : 'live' }) },
     fetch: async (url, init) => { enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) }; },
   });
-  return { ag, enviados, consultas, restaurar: () => Object.assign(ag._src, prev) };
+  return { ag, enviados, consultas, envios, restaurar: () => Object.assign(ag._src, prev) };
 }
 
 test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendientes del CRM', async () => {
@@ -886,6 +902,60 @@ test('agente: el disparador externo (AGENTE_TRIGGER_TOKEN) también autoriza /ag
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.equal(enviados.length, 1, 'el disparador externo manda el correo');
   } finally { restaurar(); for (const k of ['CRON_SECRET', 'RESEND_API_KEY', 'VEO_AGENTE_PARA', 'AGENTE_TRIGGER_TOKEN']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: candado idempotente — con dos disparadores sólo se envía una vez al día', async () => {
+  resetDb();
+  const { ag, enviados, envios, restaurar } = agenteFalso();
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  try {
+    const a = await ag.diario();
+    assert.equal(a.enviado.para, 1, 'el primer disparador manda el correo');
+    assert.equal(enviados.length, 1);
+    const b = await ag.diario();
+    assert.ok(b.enviado.omitido, 'el segundo disparador del mismo día no duplica');
+    assert.equal(enviados.length, 1, 'no se mandó un segundo correo');
+    assert.equal(envios.size, 1, 'queda un solo registro del día');
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: «forzar» (enviar ahora) y «solo» (prueba) se saltan el candado', async () => {
+  resetDb();
+  const { ag, enviados, restaurar } = agenteFalso();
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  try {
+    await ag.diario();
+    assert.equal(enviados.length, 1);
+    const f = await ag.diario({ forzar: true });
+    assert.ok(!f.enviado.omitido, 'forzar no se omite');
+    assert.equal(enviados.length, 2, 'forzar envía aunque el candado esté puesto');
+    const s = await ag.diario({ solo: 'oscar@vantamedia.mx' });
+    assert.equal(s.enviado.fuente, 'prueba');
+    assert.equal(enviados.length, 3, 'la prueba también envía');
+    assert.deepEqual(enviados[2].body.to, ['oscar@vantamedia.mx'], 'la prueba va sólo a ese correo');
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: si el envío falla, el candado se libera para que el otro disparador reintente', async () => {
+  resetDb();
+  const falso = agenteFalso();
+  const { ag, enviados, envios, restaurar } = falso;
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  let falla = true;
+  ag._src.fetch = async (url, init) => {
+    if (falla) { falla = false; return { ok: false, status: 502, json: async () => ({ message: 'rechazado' }) }; }
+    enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) };
+  };
+  try {
+    await assert.rejects(() => ag.diario(), /Resend/, 'el primer intento falla en Resend');
+    assert.equal(envios.size, 0, 'tras fallar, el candado queda liberado');
+    const r = await ag.diario();
+    assert.ok(!r.enviado.omitido);
+    assert.equal(enviados.length, 1, 'el reintento sí manda el correo');
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
 });
 
 test('agente: con destinatarios dados de alta en la app, manda un correo personalizado por persona', async () => {

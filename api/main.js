@@ -214,6 +214,12 @@ async function ensureAgenteTabla(){
   const seed=String(process.env.VEO_AGENTE_PARA||'').split(/[,;\s]+/).map(s=>s.trim().toLowerCase()).filter(s=>EMAIL_RX.test(s));
   for(const email of seed){try{await pgrest.raw('insert into veo_agente_destinatarios(email) values ($1) on conflict (email) do nothing',[email])}catch(e){console.error('seed agente',String(e.message||'').slice(0,120))}}
  }
+ // Candado idempotente del envío diario: una fila por día; evita correos duplicados con dos disparadores (Vercel + GitHub).
+ await pgrest.raw(`create table if not exists veo_agente_envios(
+   fecha date primary key,
+   para int,
+   resend_id text,
+   enviado_at timestamptz not null default now())`);
  agenteTablaLista=true;
 }
 async function handle(req,res){
@@ -227,7 +233,7 @@ async function handle(req,res){
  if(key==='agente/diario'&&method==='GET'){const auth=Buffer.from(String(req.headers.authorization||''));
   // Autoriza el cron de Vercel (CRON_SECRET) o el disparador externo de GitHub Actions (AGENTE_TRIGGER_TOKEN).
   const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
-  ensure(ok,'No autorizado.',401);const solo=String(req.query.solo||'').trim();return agente.diario(solo?{solo}:{});}
+  ensure(ok,'No autorizado.',401);const solo=String(req.query.solo||'').trim();await ensureAgenteTabla();return agente.diario(solo?{solo}:{});}
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
  // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.
@@ -302,7 +308,7 @@ async function handle(req,res){
   await ensureAgenteTabla();
   if(parts.length===2&&method==='GET')return {destinatarios:await list('veo_agente_destinatarios',{order:'id.asc'})};
   // «Enviar ahora»: lee los destinatarios activos y manda a cada uno su correo con sólo sus secciones.
-  if(parts[2]==='enviar-ahora'&&method==='POST'){const envio=await agente.diario();await audit(me,null,'agente',`Envío manual del resumen del agente (${envio.enviado?.para??0} destinatario(s))`);return envio;}
+  if(parts[2]==='enviar-ahora'&&method==='POST'){const envio=await agente.diario({forzar:true});await audit(me,null,'agente',`Envío manual del resumen del agente (${envio.enviado?.para??0} destinatario(s))`);return envio;}
   if(parts.length===2&&method==='POST'){
    const email=String(b.email||'').trim().toLowerCase();ensure(EMAIL_RX.test(email)&&email.length<=200,'Correo electrónico no válido.');
    const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;
