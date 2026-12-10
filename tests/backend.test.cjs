@@ -13,7 +13,7 @@ const { hashPassword, checkPassword, signedSession, decodeSession } = api._inter
 // ── Supabase falso ──────────────────────────────────────────────
 let db, lastQueries, rpcLocks;
 function resetDb() {
-  db = { veo_users: [], veo_predios: [], veo_documents: [], veo_comments: [], veo_requests: [], veo_activity: [] };
+  db = { veo_users: [], veo_predios: [], veo_documents: [], veo_comments: [], veo_requests: [], veo_activity: [], veo_agente_destinatarios: [] };
   lastQueries = [];
   rpcLocks = {};
 }
@@ -779,7 +779,7 @@ test('reporte: cada foto trae liga directa firmada (sin redirección) para la pr
 });
 
 // ── Agente de monitoreo (resumen diario por correo) ─────────────
-function agenteFalso({ camaraCaida = false, corte = null } = {}) {
+function agenteFalso({ camaraCaida = false, corte = null, appDest = null } = {}) {
   const ag = require('../lib/agente.js'), prev = { ...ag._src }, enviados = [];
   const ahora = new Date('2026-12-09T14:00:00Z');
   // LIN_ORI: sobrecupo (7,500 de 6,480 slots). RC_ORI: sólo 3 h reproducidas (posible pantalla apagada).
@@ -793,6 +793,7 @@ function agenteFalso({ camaraCaida = false, corte = null } = {}) {
   Object.assign(ag._src, {
     now: () => ahora,
     db: { raw: async (sql, vals) => {
+      if (sql.includes('from veo_agente_destinatarios')) return appDest || [];
       if (sql.includes('veo_navori_cierre')) { if (!corte) throw Object.assign(new Error('relation "veo_navori_cierre" does not exist'), { code: '42P01' }); return corte; }
       if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
       if (sql.includes('as cliente')) { consultas.push(vals); return clientes; }
@@ -870,6 +871,56 @@ test('agente: la tarea programada exige CRON_SECRET y manda el correo con Resend
     delete process.env.CRON_SECRET;
     assert.equal((await call('GET', 'agente/diario', { extra: { authorization: 'Bearer ' } })).status, 401, 'sin CRON_SECRET configurado nunca corre');
   } finally { restaurar(); for (const k of ['CRON_SECRET', 'RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: con destinatarios dados de alta en la app, manda un correo personalizado por persona', async () => {
+  const appDest = [
+    { email: 'dg@veo.mx', nombre: 'Dani', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true },
+    { email: 'pantallas@veo.mx', nombre: '', activo: true, ver_alertas: false, ver_cierre: true, ver_hoy: false, ver_estatus: false, ver_crm: false, ver_predios: false },
+  ];
+  const { ag, enviados, restaurar } = agenteFalso({ appDest });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'respaldo@veo.mx' });
+  try {
+    const res = await ag.diario();
+    assert.equal(res.enviado.fuente, 'app', 'usa la lista de la app, no la variable de respaldo');
+    assert.equal(res.enviado.para, 2);
+    assert.equal(enviados.length, 2, 'un correo por destinatario');
+    const dg = enviados.find(e => e.body.to[0] === 'dg@veo.mx'), pan = enviados.find(e => e.body.to[0] === 'pantallas@veo.mx');
+    assert.ok(dg && pan, 'cada quien recibe su propio correo');
+    assert.ok(dg.body.html.includes('¡Hola, Dani!'), 'saludo personalizado con el nombre');
+    assert.ok(dg.body.html.includes('Resumen del CRM') && dg.body.html.includes('Estatus operativo de las pantallas'), 'DG recibe todas las secciones');
+    assert.ok(pan.body.html.includes('¡Hola!') && !pan.body.html.includes('¡Hola,'), 'sin nombre, saludo genérico');
+    assert.ok(pan.body.html.includes('Pantallas · cierre de ayer'), 'pantallas recibe el cierre que pidió');
+    assert.ok(!pan.body.html.includes('Resumen del CRM') && !pan.body.html.includes('Puntos de atención'), 'pantallas no recibe las secciones que desmarcó');
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: alta, edición y baja de destinatarios desde la app (sólo Admin/DG)', async () => {
+  resetDb();
+  const { restaurar } = agenteFalso();
+  try {
+    await addUser('ana', 'admin'); await addUser('beto', 'broker');
+    const b = await loginAs('beto');
+    assert.equal((await call('GET', 'agente/destinatarios', { cookie: b.cookie })).status, 403, 'un broker no puede verlos');
+    const a = await loginAs('ana');
+    let r = await call('POST', 'agente/destinatarios', { cookie: a.cookie, csrf: a.csrf, body: { email: 'DG@Veo.MX', nombre: 'Dani', ver_crm: false } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    const id = r.data.id;
+    r = await call('GET', 'agente/destinatarios', { cookie: a.cookie });
+    const d = r.data.destinatarios.find(x => x.id === id);
+    assert.equal(d.email, 'dg@veo.mx', 'el correo se normaliza a minúsculas');
+    assert.equal(d.activo, true); assert.equal(d.ver_crm, false, 'respeta la sección desmarcada'); assert.equal(d.ver_alertas, true, 'las demás quedan activas');
+    r = await call('PATCH', 'agente/destinatarios/' + id, { cookie: a.cookie, csrf: a.csrf, body: { activo: false, ver_hoy: false } });
+    assert.equal(r.status, 200);
+    r = await call('GET', 'agente/destinatarios', { cookie: a.cookie });
+    const d2 = r.data.destinatarios.find(x => x.id === id);
+    assert.equal(d2.activo, false); assert.equal(d2.ver_hoy, false); assert.equal(d2.ver_crm, false, 'lo no enviado no se altera');
+    assert.equal((await call('POST', 'agente/destinatarios', { cookie: a.cookie, csrf: a.csrf, body: { email: 'no-es-correo' } })).status, 400, 'correo inválido se rechaza');
+    r = await call('DELETE', 'agente/destinatarios/' + id, { cookie: a.cookie, csrf: a.csrf });
+    assert.equal(r.status, 200);
+    assert.equal((await call('GET', 'agente/destinatarios', { cookie: a.cookie })).data.destinatarios.length, 0, 'queda vacío tras la baja');
+  } finally { restaurar(); }
 });
 
 test('agente: la vista previa es sólo para Administración y DG y no manda correo', async () => {

@@ -1682,3 +1682,15 @@ i.all{background:var(--cyan)}
 .rep-spin{width:34px;height:34px;border-radius:50%;border:3px solid #2b4d6e;border-top-color:var(--pink);animation:cam-rot .9s linear infinite}
 /* Foto que no llegó tras los reintentos: sin icono de imagen rota, sólo el fondo y su etiqueta */
 img.rs-missing{visibility:hidden}
+
+/* Agente de monitoreo · panel de destinatarios del correo diario */
+.agente-secs{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-top:4px}
+.agente-sec{display:flex;align-items:center;gap:9px;padding:11px 13px;border:1px solid #2c486a;background:#122a49;border-radius:11px;font-size:11px;color:#cad9e8;font-weight:700;cursor:pointer;transition:border .12s,background .12s}
+.agente-sec:hover{border-color:#47cfe1;background:#163b5c}
+.agente-sec input{accent-color:#fb4281;width:17px;height:17px;flex:none;margin:0}
+.agente-card{border:1px solid #294867;background:#102b47;border-radius:14px;padding:18px 20px;margin:12px 0}
+.agente-card.is-off{opacity:.62}
+.agente-card-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:14px;align-items:end;margin-bottom:14px}
+.agente-activo{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:800;color:#9fd0b6;white-space:nowrap;padding-bottom:11px}
+.agente-activo input{accent-color:#52dba8;width:18px;height:18px;flex:none;margin:0}
+@media (max-width:720px){.agente-card-head{grid-template-columns:1fr}.agente-activo{padding-bottom:0}}
