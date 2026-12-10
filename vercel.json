@@ -64,11 +64,5 @@
       "maxDuration": 60
     }
   },
-  "buildCommand": "npm run build",
-  "crons": [
-    {
-      "path": "/api/agente/diario",
-      "schedule": "0 14 * * *"
-    }
-  ]
+  "buildCommand": "npm run build"
 }
