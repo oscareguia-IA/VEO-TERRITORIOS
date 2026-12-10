@@ -1,0 +1,29 @@
+name: Agente VEO · resumen diario 8:00 Monterrey
+
+on:
+  schedule:
+    - cron: '0 14 * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: agente-diario
+  cancel-in-progress: false
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Llamar al agente
+        env:
+          AGENTE_TRIGGER_TOKEN: ${{ secrets.AGENTE_TRIGGER_TOKEN }}
+        run: |
+          if [ -z "$AGENTE_TRIGGER_TOKEN" ]; then
+            echo "::error::Falta el secreto AGENTE_TRIGGER_TOKEN."
+            exit 1
+          fi
+          code=$(curl -sS --max-time 90 -o /tmp/resp.json -w '%{http_code}' \
+            -H "Authorization: Bearer $AGENTE_TRIGGER_TOKEN" \
+            "https://veocrm.vercel.app/api/agente/diario")
+          echo "HTTP $code"; cat /tmp/resp.json 2>/dev/null; echo
+          [ "$code" = "200" ]
