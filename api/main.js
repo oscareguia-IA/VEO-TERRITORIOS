@@ -261,10 +261,12 @@ async function handle(req,res){
   const opts=JSON.stringify({phases:PHASES,corridor:0,user:'VEO Territorios'}).replace(/</g,'\\u003c');
   const v=Date.now();
   const page='<!doctype html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/app.css?v='+v+'">'
-   +'<style>html,body{margin:0;padding:0;background:#fff}</style></head><body>'
+   +'<style>@page{size:1280px 720px;margin:0}html,body{margin:0;padding:0;background:#fff}'
+   +'.rep-print .rep-slide{margin:0;page-break-after:always;break-after:page}'
+   +'.rep-print .rep-slide:last-child{page-break-after:auto;break-after:auto}</style></head><body>'
    +'<script>window.__REPORT_DATA__='+data+';window.__REPORT_OPTS__='+opts+';</script>'
    +'<script src="/assets/reporte.js?v='+v+'"></script>'
-   +'<script>window.__generar=async function(){return await window.VEOReport.pdfBase64(window.__REPORT_DATA__,window.__REPORT_OPTS__,function(){},{scale:1,maxImgMs:5000})};window.__ready=true;</script>'
+   +'<script>(async function(){try{window.__count=await window.VEOReport.renderForPrint(window.__REPORT_DATA__,window.__REPORT_OPTS__,{maxImgMs:18000})}catch(e){window.__error=String((e&&e.message)||e)}window.__ready=true})();</script>'
    +'</body></html>';
   res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(page);return null;
  }
