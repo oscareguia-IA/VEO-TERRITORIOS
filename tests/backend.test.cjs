@@ -790,6 +790,7 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null } = {})
     { pantalla: 'RC_ORI', tipo: 'filler', cliente: 'VEO', spots: 900, slots: 1000 },
   ];
   const consultas = [];
+  const pdfCalls = { n: 0 }; // cuántas veces se "generó" el PDF del reporte
   const envios = new Map(); // candado idempotente simulado: fecha -> { fecha, para, resend_id }
   Object.assign(ag._src, {
     now: () => ahora,
@@ -826,8 +827,9 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null } = {})
     hik: { configured: () => true, cameraList: () => [{ id: 'lincoln-oriente', site: 'Av. Lincoln', view: 'Oriente', navori: 'LIN_ORI' }, { id: 'rc-oriente', site: 'Av. Ruiz Cortines', view: 'Oriente', navori: 'RC_ORI' }],
       getCameraStream: async id => ({ source: camaraCaida && id === 'rc-oriente' ? 'error' : 'live' }) },
     fetch: async (url, init) => { enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) }; },
+    reportePdf: async () => { pdfCalls.n++; return Buffer.from('%PDF-FAKE'); },
   });
-  return { ag, enviados, consultas, envios, restaurar: () => Object.assign(ag._src, prev) };
+  return { ag, enviados, consultas, envios, pdfCalls, restaurar: () => Object.assign(ag._src, prev) };
 }
 
 test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendientes del CRM', async () => {
@@ -935,6 +937,44 @@ test('agente: «forzar» (enviar ahora) y «solo» (prueba) se saltan el candado
     assert.equal(s.enviado.fuente, 'prueba');
     assert.equal(enviados.length, 3, 'la prueba también envía');
     assert.deepEqual(enviados[2].body.to, ['oscar@vantamedia.mx'], 'la prueba va sólo a ese correo');
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: adjunta el reporte ejecutivo (PDF) sólo a quien lo tiene activado, generándolo una vez', async () => {
+  resetDb();
+  const appDest = [
+    { email: 'dg@veo.mx', nombre: 'Dani', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true, adj_reporte: true },
+    { email: 'ops@veo.mx', nombre: '', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true, adj_reporte: false },
+  ];
+  const { ag, enviados, pdfCalls, restaurar } = agenteFalso({ appDest });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    const res = await ag.diario();
+    assert.equal(res.enviado.para, 2);
+    assert.equal(res.enviado.adjunto, true, 'hubo adjunto');
+    assert.equal(pdfCalls.n, 1, 'el PDF se genera una sola vez para todos');
+    const pdfAtt = e => (e.body.attachments || []).find(x => x.content_type === 'application/pdf');
+    const dg = enviados.find(e => e.body.to[0] === 'dg@veo.mx'), ops = enviados.find(e => e.body.to[0] === 'ops@veo.mx');
+    assert.ok(pdfAtt(dg), 'dg (activado) recibe el PDF');
+    assert.ok(!pdfAtt(ops), 'ops (no activado) NO recibe el PDF');
+    assert.match(pdfAtt(dg).filename, /^Reporte ejecutivo VEO .*\.pdf$/);
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+test('agente: si la generación del PDF falla, el correo se manda igual sin adjunto', async () => {
+  resetDb();
+  const appDest = [{ email: 'dg@veo.mx', nombre: 'Dani', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true, adj_reporte: true }];
+  const { ag, enviados, restaurar } = agenteFalso({ appDest });
+  ag._src.reportePdf = async () => { throw new Error('chromium no disponible'); };
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    const res = await ag.diario();
+    assert.equal(res.enviado.para, 1);
+    assert.equal(res.enviado.adjunto, false, 'sin adjunto porque falló');
+    assert.equal(enviados.length, 1, 'el correo sí se manda');
+    assert.ok(!(enviados[0].body.attachments || []).find(x => x.content_type === 'application/pdf'), 'no hay PDF adjunto');
   } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
 });
 

@@ -183,7 +183,7 @@ async function render(target,data,opts){
 // ── PDF horizontal (16:9) ──
 function loadScript(src){return new Promise((ok,ko)=>{if([...document.scripts].some(s=>s.src.endsWith(src)))return ok();const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('No se pudo cargar '+src));document.head.appendChild(s)})}
 function waitImages(root,ms=25000){const imgs=[...root.querySelectorAll('img')];return Promise.race([Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))),new Promise(r=>setTimeout(r,ms))])}
-async function pdf(data,opts,onProgress=()=>{}){
+async function buildDoc(data,opts,onProgress=()=>{}){
   await Promise.all([loadTrazos(),loadScript('/assets/vendor/html2canvas-1.4.1.min.js'),loadScript('/assets/vendor/jspdf-2.5.1.umd.min.js')]);
   const out=build(data,opts);
   const host=document.createElement('div');host.className='rep-capture';host.innerHTML=out.html;document.body.appendChild(host);
@@ -197,9 +197,18 @@ async function pdf(data,opts,onProgress=()=>{}){
       if(i)doc.addPage([960,540],'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg',.9),'JPEG',0,0,960,540,undefined,'FAST');
     }
-    doc.save(`Reporte ejecutivo VEO ${new Date().toISOString().slice(0,10)}.pdf`);
-    return out;
+    return {doc,out};
   }finally{host.remove()}
+}
+async function pdf(data,opts,onProgress=()=>{}){
+  const {doc,out}=await buildDoc(data,opts,onProgress);
+  doc.save(`Reporte ejecutivo VEO ${new Date().toISOString().slice(0,10)}.pdf`);
+  return out;
+}
+// Igual que pdf() pero devuelve el PDF en base64 (para generarlo desde el servidor con un navegador headless).
+async function pdfBase64(data,opts,onProgress=()=>{}){
+  const {doc}=await buildDoc(data,opts,onProgress);
+  return String(doc.output('datauristring')).split(',').pop();
 }
 
 // ── Modo presentación ──
@@ -246,5 +255,5 @@ async function present(data,opts){
 
 // Cuenta sitios y diapositivas sin dibujarlas (la vista ya no muestra la vista previa) y deja listos los trazos del mapa para Presentar.
 async function summary(data,opts){await loadTrazos();const out=build(data,opts);return {sites:out.sites,count:out.count}}
-window.VEOReport={render,summary,pdf,present,PH,PH_NAME,PH_COLOR,_preload:preloadImages};
+window.VEOReport={render,summary,pdf,pdfBase64,present,PH,PH_NAME,PH_COLOR,_preload:preloadImages};
 })();

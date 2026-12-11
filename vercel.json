@@ -61,7 +61,8 @@
   ],
   "functions": {
     "api/main.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "memory": 1024
     }
   },
   "buildCommand": "npm run build",

@@ -207,8 +207,11 @@ async function ensureAgenteTabla(){
    ver_estatus boolean not null default true,
    ver_crm boolean not null default true,
    ver_predios boolean not null default true,
+   adj_reporte boolean not null default false,
    created_at timestamptz not null default now(),
    updated_at timestamptz not null default now())`);
+ // Columna añadida después (tablas creadas antes no la tienen): adjuntar el reporte ejecutivo en PDF.
+ await pgrest.raw(`alter table veo_agente_destinatarios add column if not exists adj_reporte boolean not null default false`);
  if(!existia){
   // Semilla única (al crear la tabla): migra los correos de VEO_AGENTE_PARA (lista anterior) con todas las secciones activas.
   const seed=String(process.env.VEO_AGENTE_PARA||'').split(/[,;\s]+/).map(s=>s.trim().toLowerCase()).filter(s=>EMAIL_RX.test(s));
@@ -222,6 +225,19 @@ async function ensureAgenteTabla(){
    enviado_at timestamptz not null default now())`);
  agenteTablaLista=true;
 }
+// Arma los datos del reporte ejecutivo (predios + fotos con liga firmada). Lo usan /api/report y /api/reporte-impresion.
+async function buildReport(){
+ const docCols='id,predio_id,doc_type,storage_path,original_filename,created_at,taken_at,thumb_path';
+ const [ps,users,documents,comments]=await Promise.all([list('veo_predios',{active:'eq.true',order:'updated_at.desc',limit:3000}),list('veo_users'),list('veo_documents',{select:docCols,limit:10000}),list('veo_comments',{order:'created_at.desc',limit:3000})]);
+ const names=Object.fromEntries(users.map(x=>[x.id,x.display_name]));const byP={};for(const d of documents)(byP[d.predio_id]=byP[d.predio_id]||[]).push(d);
+ const lastC={};for(const c of comments)if(!lastC[c.predio_id])lastC[c.predio_id]={body:cleanText(c.body,280),author:c.author,at:c.created_at};
+ const order={foto:0,satelital:1,operacion:2,dron:3};
+ const rep={generated_at:new Date().toISOString(),weights:WEIGHTS,predios:ps.map(p=>{const docs=byP[p.id]||[];const imgs=docs.filter(d=>mediaKind(d)==='img').sort((a,b)=>(order[a.doc_type]??9)-(order[b.doc_type]??9)||b.id-a.id).slice(0,4).map(d=>({id:d.id,type:d.doc_type,name:d.original_filename,path:d.thumb_path||d.storage_path}));
+  return {id:p.id,code:p.code,alias:p.alias,corridor_id:p.corridor_id,municipio:p.municipio,direccion:p.direccion,referencia:p.referencia,lat:p.lat,lng:p.lng,phase:p.phase,score:p.score,ratings_json:p.ratings_json,permiso_status:p.permiso_status,clausula_condicional:p.clausula_condicional,broker_name:names[p.broker_id]||'Sin asignar',created_at:p.created_at,updated_at:p.updated_at,docs_count:docs.length,images:imgs,
+   next_requirements:p.phase===LAST_PHASE?[]:reqItems(p,docs,PHASES[PHASES.indexOf(p.phase)+1]),readiness:readiness(p,docs),last_comment:lastC[p.id]||null}})};
+ await Promise.all(rep.predios.flatMap(p=>p.images.map(async m=>{try{m.url=await files.downloadUrl(m.path,3600)}catch(_){m.url=null}delete m.path})));
+ return rep;
+}
 async function handle(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  const method=req.method||'GET';const parts=String(req.query.route||'').split('/').filter(Boolean);const key=parts.join('/');
@@ -234,6 +250,23 @@ async function handle(req,res){
   // Autoriza el cron de Vercel (CRON_SECRET) o el disparador externo de GitHub Actions (AGENTE_TRIGGER_TOKEN).
   const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
   ensure(ok,'No autorizado.',401);const solo=String(req.query.solo||'').trim();await ensureAgenteTabla();return agente.diario(solo?{solo}:{});}
+ // Página de impresión del reporte ejecutivo: datos ya incrustados + reporte.js; la abre el navegador headless (lib/reporte-pdf.js)
+ // y ejecuta window.__generar() → VEOReport.pdfBase64(). Autorizada por token (igual que agente/diario), sin sesión de usuario.
+ if(key==='reporte-impresion'&&method==='GET'){
+  const auth=Buffer.from(String(req.headers.authorization||''));const qtok=String(req.query.token||'').trim();
+  const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;if(qtok&&qtok.length===s.length&&crypto.timingSafeEqual(Buffer.from(qtok),Buffer.from(s)))return true;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
+  ensure(ok,'No autorizado.',401);
+  const rep=await buildReport();
+  const data=JSON.stringify(rep).replace(/</g,'\\u003c');
+  const opts=JSON.stringify({phases:PHASES,corridor:0,user:'VEO Territorios'}).replace(/</g,'\\u003c');
+  const v=Date.now();
+  const page='<!doctype html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/app.css?v='+v+'"><style>html,body{margin:0;background:#fff}</style></head><body>'
+   +'<script>window.__REPORT_DATA__='+data+';window.__REPORT_OPTS__='+opts+';</script>'
+   +'<script src="/assets/reporte.js?v='+v+'"></script>'
+   +'<script>window.__generar=async function(){return await window.VEOReport.pdfBase64(window.__REPORT_DATA__,window.__REPORT_OPTS__)};window.__ready=true;</script>'
+   +'</body></html>';
+  res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(page);return null;
+ }
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
  // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.
@@ -311,7 +344,7 @@ async function handle(req,res){
   if(parts[2]==='enviar-ahora'&&method==='POST'){const envio=await agente.diario({forzar:true});await audit(me,null,'agente',`Envío manual del resumen del agente (${envio.enviado?.para??0} destinatario(s))`);return envio;}
   if(parts.length===2&&method==='POST'){
    const email=String(b.email||'').trim().toLowerCase();ensure(EMAIL_RX.test(email)&&email.length<=200,'Correo electrónico no válido.');
-   const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;
+   const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;row.adj_reporte=b.adj_reporte===true;
    const created=await add('veo_agente_destinatarios',row);await audit(me,null,'agente',`Alta de destinatario del agente: ${email}`);return {ok:true,id:created.id};
   }
   if(parts[2]&&/^\d+$/.test(parts[2])&&method==='PATCH'){
@@ -321,6 +354,7 @@ async function handle(req,res){
    if(b.nombre!==undefined)upd.nombre=cleanText(b.nombre,120)||'';
    if(b.activo!==undefined)upd.activo=!!b.activo;
    for(const c of AGENTE_SECCIONES)if(b[c]!==undefined)upd[c]=!!b[c];
+   if(b.adj_reporte!==undefined)upd.adj_reporte=!!b.adj_reporte;
    await patch('veo_agente_destinatarios',target.id,upd);await audit(me,null,'agente',`Actualizó destinatario del agente: ${upd.email||target.email}`);return {ok:true};
   }
   if(parts[2]&&/^\d+$/.test(parts[2])&&method==='DELETE'){
@@ -352,17 +386,7 @@ async function handle(req,res){
  }
  if(key==='report'&&method==='GET'){
   ensure(['admin','dg','supervisor','legal'].includes(me.role),'Sólo administración, supervisión y legal generan el reporte ejecutivo.',403);
-  const docCols='id,predio_id,doc_type,storage_path,original_filename,created_at,taken_at,thumb_path';
-  const [ps,users,documents,comments]=await Promise.all([list('veo_predios',{active:'eq.true',order:'updated_at.desc',limit:3000}),list('veo_users'),list('veo_documents',{select:docCols,limit:10000}),list('veo_comments',{order:'created_at.desc',limit:3000})]);
-  const names=Object.fromEntries(users.map(x=>[x.id,x.display_name]));const byP={};for(const d of documents)(byP[d.predio_id]=byP[d.predio_id]||[]).push(d);
-  const lastC={};for(const c of comments)if(!lastC[c.predio_id])lastC[c.predio_id]={body:cleanText(c.body,280),author:c.author,at:c.created_at};
-  const order={foto:0,satelital:1,operacion:2,dron:3};
-  const rep={generated_at:new Date().toISOString(),weights:WEIGHTS,predios:ps.map(p=>{const docs=byP[p.id]||[];const imgs=docs.filter(d=>mediaKind(d)==='img').sort((a,b)=>(order[a.doc_type]??9)-(order[b.doc_type]??9)||b.id-a.id).slice(0,4).map(d=>({id:d.id,type:d.doc_type,name:d.original_filename,path:d.thumb_path||d.storage_path}));
-   return {id:p.id,code:p.code,alias:p.alias,corridor_id:p.corridor_id,municipio:p.municipio,direccion:p.direccion,referencia:p.referencia,lat:p.lat,lng:p.lng,phase:p.phase,score:p.score,ratings_json:p.ratings_json,permiso_status:p.permiso_status,clausula_condicional:p.clausula_condicional,broker_name:names[p.broker_id]||'Sin asignar',created_at:p.created_at,updated_at:p.updated_at,docs_count:docs.length,images:imgs,
-    next_requirements:p.phase===LAST_PHASE?[]:reqItems(p,docs,PHASES[PHASES.indexOf(p.phase)+1]),readiness:readiness(p,docs),last_comment:lastC[p.id]||null}})};
-  // Liga firmada DIRECTA de cada foto (1 h): sin redirección, para que Safari y cualquier navegador la muestren en la presentación.
-  await Promise.all(rep.predios.flatMap(p=>p.images.map(async m=>{try{m.url=await files.downloadUrl(m.path,3600)}catch(_){m.url=null}delete m.path})));
-  return rep;
+  return buildReport();
  }
  if(key==='archives'&&method==='GET'){ensure(mayManage(me),'Sólo supervisión puede consultar archivos.',403);const [ps,users]=await Promise.all([list('veo_predios',{active:'eq.false',limit:2000}),list('veo_users')]);const names=Object.fromEntries(users.map(x=>[x.id,x.display_name]));return {predios:ps.map(p=>({...p,broker_name:names[p.broker_id]||'—'}))}}
  if(key==='geo/validate'&&method==='POST')return validateGeo(+b.corridor_id,{lat:b.lat,lng:b.lng});
