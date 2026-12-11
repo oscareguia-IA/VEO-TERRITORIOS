@@ -261,6 +261,34 @@ test('On Hold congela el predio: no se edita, borra ni agrega hasta quitarlo', a
   assert.equal((await call('PATCH', 'predios/1', { cookie: a.cookie, csrf: a.csrf, body: { alias: 'admin edita' } })).status, 200);
 });
 
+test('Cancelar: el broker cancela los suyos con motivo; sólo el administrador reactiva; congela el predio', async () => {
+  const ana = await addUser('ana', 'admin'); const beto = await addUser('beto', 'broker'); const caro = await addUser('caro', 'broker');
+  db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: 'De Beto', broker_id: beto.id, created_by: 1, active: true, phase: 'SEGUIMIENTO' },
+                      { id: 2, code: 'VEO-01-00002', alias: 'De Caro', broker_id: caro.id, created_by: 1, active: true, phase: 'SEGUIMIENTO' });
+  const b = await loginAs('beto');
+  // Motivo obligatorio y no puede cancelar un predio ajeno
+  assert.equal((await call('POST', 'predios/1/cancelar', { cookie: b.cookie, csrf: b.csrf, body: { cancelled: true, reason: 'no' } })).status, 400);
+  assert.equal((await call('POST', 'predios/2/cancelar', { cookie: b.cookie, csrf: b.csrf, body: { cancelled: true, reason: 'motivo válido' } })).status, 404);
+  // Cancela el propio con motivo
+  assert.equal((await call('POST', 'predios/1/cancelar', { cookie: b.cookie, csrf: b.csrf, body: { cancelled: true, reason: 'El cliente desistió del proyecto' } })).status, 200);
+  const p1 = db.veo_predios.find(p => p.id === 1);
+  assert.equal(p1.cancelled, true);
+  assert.equal(p1.cancelled_reason, 'El cliente desistió del proyecto');
+  assert.equal(p1.cancelled_by, beto.id);
+  // Congelado: ninguna mutación procede mientras siga cancelado
+  assert.equal((await call('PATCH', 'predios/1', { cookie: b.cookie, csrf: b.csrf, body: { alias: 'x' } })).status, 423);
+  assert.equal((await call('POST', 'predios/1/comments', { cookie: b.cookie, csrf: b.csrf, body: { body: 'nota' } })).status, 423);
+  // El broker NO puede reactivar
+  assert.equal((await call('POST', 'predios/1/cancelar', { cookie: b.cookie, csrf: b.csrf, body: { cancelled: false } })).status, 403);
+  // El administrador sí reactiva y entonces se puede editar
+  const a = await loginAs('ana');
+  assert.equal((await call('POST', 'predios/1/cancelar', { cookie: a.cookie, csrf: a.csrf, body: { cancelled: false } })).status, 200);
+  const p1b = db.veo_predios.find(p => p.id === 1);
+  assert.equal(p1b.cancelled, false);
+  assert.equal(p1b.cancelled_reason, null);
+  assert.equal((await call('PATCH', 'predios/1', { cookie: a.cookie, csrf: a.csrf, body: { alias: 'reactivado' } })).status, 200);
+});
+
 test('al reasignar un predio, el broker que lo creó pierde el acceso', async () => {
   await addUser('ana', 'admin'); const beto = await addUser('beto', 'broker'); const caro = await addUser('caro', 'broker');
   // Beto lo registró, pero hoy está asignado a Caro
