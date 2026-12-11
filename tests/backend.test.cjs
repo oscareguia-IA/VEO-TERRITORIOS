@@ -242,6 +242,25 @@ test('On Hold: el broker bloquea los suyos con motivo; sólo el administrador de
   assert.equal(p1b.on_hold_by, null);
 });
 
+test('On Hold congela el predio: no se edita, borra ni agrega hasta quitarlo', async () => {
+  const ana = await addUser('ana', 'admin'); const beto = await addUser('beto', 'broker');
+  db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: 'Pausado', broker_id: beto.id, created_by: 1, active: true, phase: 'SEGUIMIENTO', on_hold: true, on_hold_reason: 'pausa', on_hold_by: beto.id });
+  db.veo_documents.push({ id: 1, predio_id: 1, doc_type: 'foto', storage_path: '1/a.jpg', original_filename: 'a.jpg' });
+  const b = await loginAs('beto');
+  // Todas las mutaciones quedan bloqueadas con 423 mientras está On Hold (incluso para el broker dueño)
+  assert.equal((await call('PATCH', 'predios/1', { cookie: b.cookie, csrf: b.csrf, body: { alias: 'nuevo' } })).status, 423);
+  assert.equal((await call('POST', 'predios/1/comments', { cookie: b.cookie, csrf: b.csrf, body: { body: 'nota' } })).status, 423);
+  assert.equal((await call('POST', 'predios/1/documents/sign', { cookie: b.cookie, csrf: b.csrf, body: { doc_type: 'foto', original_filename: 'x.jpg', size_bytes: 10 } })).status, 423);
+  assert.equal((await call('POST', 'predios/1/request', { cookie: b.cookie, csrf: b.csrf, body: {} })).status, 423);
+  assert.equal((await call('DELETE', 'documents/1', { cookie: b.cookie, csrf: b.csrf, body: {} })).status, 423);
+  // El administrador tampoco puede editar mientras siga On Hold
+  const a = await loginAs('ana');
+  assert.equal((await call('PATCH', 'predios/1', { cookie: a.cookie, csrf: a.csrf, body: { alias: 'admin edita' } })).status, 423);
+  // Tras quitar el On Hold, se puede editar de nuevo
+  assert.equal((await call('POST', 'predios/1/on-hold', { cookie: a.cookie, csrf: a.csrf, body: { on_hold: false } })).status, 200);
+  assert.equal((await call('PATCH', 'predios/1', { cookie: a.cookie, csrf: a.csrf, body: { alias: 'admin edita' } })).status, 200);
+});
+
 test('al reasignar un predio, el broker que lo creó pierde el acceso', async () => {
   await addUser('ana', 'admin'); const beto = await addUser('beto', 'broker'); const caro = await addUser('caro', 'broker');
   // Beto lo registró, pero hoy está asignado a Caro

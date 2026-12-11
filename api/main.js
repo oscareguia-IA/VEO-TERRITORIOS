@@ -107,6 +107,8 @@ const isLocked=p=>p?.phase==='EN_OPERACION';
 function unlockToken(pid,uid,adminId){const data=Buffer.from(JSON.stringify({p:pid,u:uid,a:adminId,exp:Date.now()+UNLOCK_MS})).toString('base64url');return data+'.'+mac('desbloqueo:'+data)}
 function unlockValid(req,me,p){try{const [b,s]=String(req.headers['x-veo-unlock']||'').split('.');if(!b||!s)return false;const x=Buffer.from(s),y=Buffer.from(mac('desbloqueo:'+b));if(x.length!==y.length||!crypto.timingSafeEqual(x,y))return false;const d=JSON.parse(Buffer.from(b,'base64url').toString());return d.p===p.id&&d.u===me.id&&d.exp>Date.now()}catch(_){return false}}
 function ensureUnlocked(req,me,p){if(isLocked(p)&&!unlockValid(req,me,p))throw codeError(423,'Predio EN OPERACIÓN: está bloqueado. Para editar se requieren las credenciales del administrador (botón DESBLOQUEAR).')}
+// Predio en On Hold: queda congelado. Nadie edita, borra ni agrega hasta que un administrador quite el On Hold.
+function ensureNotOnHold(p){if(p&&p.on_hold)throw codeError(423,'Predio EN ON HOLD: está en pausa. Un administrador debe quitar el On Hold antes de editarlo, borrarlo o agregarle información.')}
 const DUMMY_HASH='scrypt$00000000000000000000000000000000000000$'+'0'.repeat(128);
 const clientIp=req=>String(req?.headers?.['x-real-ip']||String(req?.headers?.['x-forwarded-for']||'').split(',')[0]||'desconocida').trim().slice(0,64);
 async function rpc(fn,args){try{return await rest('rpc/'+fn,{method:'POST',data:args})}catch(e){console.error('VEO_RATE_LIMIT',fn,e.message);return null}}
@@ -432,7 +434,7 @@ async function handle(req,res){
    return {ok:true,token:unlockToken(pid,me.id,admin.id),expires_at:new Date(Date.now()+UNLOCK_MS).toISOString()};
   }
   if(parts.length===2&&method==='PATCH'){
-   ensure(canEdit(me,p),'No puedes editar este predio.',403);ensureUnlocked(req,me,p);const allowed=['alias','municipio','direccion','referencia','dron_url','propietario','telefono','email','fecha_contacto','interes','fecha_carta','clausula_condicional','notas','ratings_json'];
+   ensure(canEdit(me,p),'No puedes editar este predio.',403);ensureUnlocked(req,me,p);ensureNotOnHold(p);const allowed=['alias','municipio','direccion','referencia','dron_url','propietario','telefono','email','fecha_contacto','interes','fecha_carta','clausula_condicional','notas','ratings_json'];
    if(mayManage(me))allowed.push('broker_id','lat','lng','corridor_id');
    if(['admin','dg','supervisor','legal'].includes(me.role))allowed.push('permiso_status');
    const up={};for(const f of allowed)if(Object.hasOwn(b,f))up[f]=b[f];
@@ -444,13 +446,13 @@ async function handle(req,res){
    up.updated_at=new Date().toISOString();await patch('veo_predios',pid,up);await audit(me,pid,'edicion','Actualizó expediente');return{ok:true};
   }
   if(parts.length===2&&method==='DELETE'){
-   ensure(isAdm(me),'Sólo ADMIN puede eliminar predios definitivamente.',403);ensureUnlocked(req,me,p);ensure(b.confirmation_code===p.code,'Escribe el ID exacto del predio.');
+   ensure(isAdm(me),'Sólo ADMIN puede eliminar predios definitivamente.',403);ensureUnlocked(req,me,p);ensureNotOnHold(p);ensure(b.confirmation_code===p.code,'Escribe el ID exacto del predio.');
    const docs=await list('veo_documents',{predio_id:`eq.${pid}`});await remove('veo_predios',pid);
    let pending=0;for(const d of docs)try{await files.remove(d.storage_path)}catch(_){pending++}
    await audit(me,null,'eliminacion_permanente',`Eliminó definitivamente el expediente ${p.code}`);return{ok:true,deleted_code:p.code,files_cleanup_pending:pending};
   }
-  if(parts[2]==='comments'&&method==='POST'){ensure(canEdit(me,p),'No puedes comentar.',403);ensureUnlocked(req,me,p);ensure(cleanText(b.body,5000),'Comentario vacío.');await add('veo_comments',{predio_id:pid,user_id:me.id,author:me.display_name,body:cleanText(b.body,5000)});await audit(me,pid,'comentario','Agregó comentario');return{ok:true}}
-  if(parts[2]==='archive'&&method==='POST'){ensure(mayManage(me),'Sólo supervisión puede archivar.',403);ensureUnlocked(req,me,p);await patch('veo_predios',pid,{active:!!b.restore,updated_at:new Date().toISOString()});await audit(me,pid,'archivo',b.restore?'Restauró predio':'Archivó predio');return{ok:true}}
+  if(parts[2]==='comments'&&method==='POST'){ensure(canEdit(me,p),'No puedes comentar.',403);ensureUnlocked(req,me,p);ensureNotOnHold(p);ensure(cleanText(b.body,5000),'Comentario vacío.');await add('veo_comments',{predio_id:pid,user_id:me.id,author:me.display_name,body:cleanText(b.body,5000)});await audit(me,pid,'comentario','Agregó comentario');return{ok:true}}
+  if(parts[2]==='archive'&&method==='POST'){ensure(mayManage(me),'Sólo supervisión puede archivar.',403);ensureUnlocked(req,me,p);ensureNotOnHold(p);await patch('veo_predios',pid,{active:!!b.restore,updated_at:new Date().toISOString()});await audit(me,pid,'archivo',b.restore?'Restauró predio':'Archivó predio');return{ok:true}}
   if(parts[2]==='on-hold'&&method==='POST'){
    await ensurePrediosExtra();
    if(b.on_hold===false){
@@ -465,14 +467,14 @@ async function handle(req,res){
    await patch('veo_predios',pid,{on_hold:true,on_hold_reason:motivo,on_hold_by:me.id,on_hold_at:new Date().toISOString(),updated_at:new Date().toISOString()});
    await audit(me,pid,'on_hold','Puso el predio en On Hold · Motivo: '+motivo);return{ok:true};
   }
-  if(parts[2]==='request'&&method==='POST'){ensure(canEdit(me,p),'No puedes solicitar avance.',403);const to=PHASES[PHASES.indexOf(p.phase)+1];ensure(to,'El predio ya está en operación.');const docs=await list('veo_documents',{predio_id:`eq.${pid}`});const missing=reqItems(p,docs,to).filter(x=>!x.done).map(x=>x.label);ensure(!missing.length,'Faltan requisitos: '+missing.join('; '));const pending=await list('veo_requests',{predio_id:`eq.${pid}`,status:'eq.pendiente'});ensure(!pending.length,'Ya hay una solicitud pendiente.');await add('veo_requests',{predio_id:pid,from_phase:p.phase,to_phase:to,code:p.code,alias:p.alias,requester_name:me.display_name,reason:cleanText(b.reason,500)});await audit(me,pid,'solicitud',`Solicitó avance a ${to}`);return {ok:true}}
+  if(parts[2]==='request'&&method==='POST'){ensure(canEdit(me,p),'No puedes solicitar avance.',403);ensureNotOnHold(p);const to=PHASES[PHASES.indexOf(p.phase)+1];ensure(to,'El predio ya está en operación.');const docs=await list('veo_documents',{predio_id:`eq.${pid}`});const missing=reqItems(p,docs,to).filter(x=>!x.done).map(x=>x.label);ensure(!missing.length,'Faltan requisitos: '+missing.join('; '));const pending=await list('veo_requests',{predio_id:`eq.${pid}`,status:'eq.pendiente'});ensure(!pending.length,'Ya hay una solicitud pendiente.');await add('veo_requests',{predio_id:pid,from_phase:p.phase,to_phase:to,code:p.code,alias:p.alias,requester_name:me.display_name,reason:cleanText(b.reason,500)});await audit(me,pid,'solicitud',`Solicitó avance a ${to}`);return {ok:true}}
   if(parts[2]==='documents'&&parts[3]==='sign'&&method==='POST'){
-   ensure(canEdit(me,p),'Sin permiso para adjuntar.',403);ensureUnlocked(req,me,p);ensure(DOC_TYPES.has(b.doc_type),'Tipo documental no válido.');ensure(Number.isSafeInteger(b.size_bytes)&&b.size_bytes>0&&b.size_bytes<=MAX_FILE,'El archivo debe ser de máximo 45 MB.');
+   ensure(canEdit(me,p),'Sin permiso para adjuntar.',403);ensureUnlocked(req,me,p);ensureNotOnHold(p);ensure(DOC_TYPES.has(b.doc_type),'Tipo documental no válido.');ensure(Number.isSafeInteger(b.size_bytes)&&b.size_bytes>0&&b.size_bytes<=MAX_FILE,'El archivo debe ser de máximo 45 MB.');
    const filename=standardName(b.doc_type,b.original_filename,[]).replace(/_1(\.|$)/,'$1');const path=`${pid}/${crypto.randomUUID()}-${filename}`;
    return {url:await files.uploadUrl(path),storage_path:path,filename};
   }
   if(parts[2]==='documents'&&parts[3]==='complete'&&method==='POST'){
-   ensure(canEdit(me,p),'Sin permiso para adjuntar.',403);ensureUnlocked(req,me,p);ensure(DOC_TYPES.has(b.doc_type)&&typeof b.storage_path==='string'&&b.storage_path.startsWith(`${pid}/`)&&b.storage_path.length<400,'Archivo inválido.');const geo=docGeo(b);
+   ensure(canEdit(me,p),'Sin permiso para adjuntar.',403);ensureUnlocked(req,me,p);ensureNotOnHold(p);ensure(DOC_TYPES.has(b.doc_type)&&typeof b.storage_path==='string'&&b.storage_path.startsWith(`${pid}/`)&&b.storage_path.length<400,'Archivo inválido.');const geo=docGeo(b);
    const exists=await list('veo_documents',{storage_path:`eq.${b.storage_path}`,limit:1});ensure(!exists.length,'Archivo previamente registrado.');
    const size=await files.size(b.storage_path);ensure(size>0&&size<=MAX_FILE,'No se localizó el archivo cargado o supera el límite.');
    const prior=await list('veo_documents',{predio_id:`eq.${pid}`,select:'doc_type,original_filename'});
@@ -480,7 +482,7 @@ async function handle(req,res){
   }
  }
  if(parts[0]==='requests'&&parts[2]==='resolve'&&method==='POST'){
-  ensure(mayManage(me),'Sólo supervisión puede aprobar.',403);const r=await one('veo_requests',{id:`eq.${+parts[1]}`});ensure(r&&r.status==='pendiente','Solicitud ya resuelta o inexistente.',404);const p=await predioFor(me,r.predio_id);ensure(['aprobada','rechazada'].includes(b.decision),'Decisión inválida.');
+  ensure(mayManage(me),'Sólo supervisión puede aprobar.',403);const r=await one('veo_requests',{id:`eq.${+parts[1]}`});ensure(r&&r.status==='pendiente','Solicitud ya resuelta o inexistente.',404);const p=await predioFor(me,r.predio_id);ensureNotOnHold(p);ensure(['aprobada','rechazada'].includes(b.decision),'Decisión inválida.');
   // Rechazar exige motivo; el motivo queda en la bitácora del predio.
   const note=cleanText(b.review_note,500);if(b.decision==='rechazada')ensure(note.length>=5,'Escribe el motivo del rechazo (mínimo 5 caracteres); quedará en la bitácora.');
   if(b.decision==='aprobada'){const docs=await list('veo_documents',{predio_id:`eq.${p.id}`});const missing=reqItems(p,docs,r.to_phase).filter(x=>!x.done);ensure(!missing.length,'Faltan requisitos: '+missing.map(x=>x.label).join('; '));await patch('veo_predios',p.id,{phase:r.to_phase,updated_at:new Date().toISOString()})}
@@ -502,7 +504,7 @@ async function handle(req,res){
    const size=await files.size(path);ensure(size>0&&size<=THUMB_MAX,'Miniatura no válida.');
    await patch('veo_documents',d.id,{thumb_path:path});return {ok:true};
   }
-  if(parts.length===2&&method==='DELETE'){ensure(canEdit(me,p),'Sin permiso para eliminar documentos.',403);ensureUnlocked(req,me,p);await remove('veo_documents',d.id);try{await files.remove(d.storage_path)}catch(_){console.warn('Pendiente de limpieza',d.id)}await audit(me,p.id,'documento','Eliminó documento');return{ok:true}}
+  if(parts.length===2&&method==='DELETE'){ensure(canEdit(me,p),'Sin permiso para eliminar documentos.',403);ensureUnlocked(req,me,p);ensureNotOnHold(p);await remove('veo_documents',d.id);try{await files.remove(d.storage_path)}catch(_){console.warn('Pendiente de limpieza',d.id)}await audit(me,p.id,'documento','Eliminó documento');return{ok:true}}
  }
  throw codeError(404,'Ruta de API no encontrada.');
 }

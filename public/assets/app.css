@@ -1023,7 +1023,9 @@ button,select,[role="button"]{-webkit-tap-highlight-color:transparent}
 .lock-banner .btn{flex:none}
 /* On Hold */
 .hold-banner{display:flex;align-items:center;gap:12px;margin:12px 0 4px;padding:12px 14px;border-radius:14px;border:1px dashed #5a7794;background:#0f2742;color:#cfe2f3}
-.hold-banner.is-on{border-style:solid;border-color:#ffb24d99;background:linear-gradient(105deg,#4a371b,#3a2b16);color:#ffe4bd}
+.hold-banner.is-on{border-style:solid;border-color:#ff7a00;background:linear-gradient(105deg,#4a2e10,#3a2209);color:#ffdcae}
+.hold-banner.is-on strong{color:#ff7a00;font-weight:900;letter-spacing:.4px}
+.hold-banner.is-on .hold-ico{color:#ff7a00}
 .hold-banner .hold-ico{font-size:22px;line-height:1}
 .hold-banner>div{flex:1;min-width:0}
 .hold-banner strong{display:block;font-size:14px}
@@ -1031,14 +1033,14 @@ button,select,[role="button"]{-webkit-tap-highlight-color:transparent}
 .hold-banner .hold-meta{opacity:.7;font-size:11px;margin-top:4px}
 .hold-banner .hold-note{font-size:11px;opacity:.75;flex:none}
 .hold-banner .btn{flex:none}
-.onhold-chip{color:#ffc06d;border-color:#7a5a2e;background:#3a2b16}
-.onhold-tag{color:#ffbf66;font-size:10px;font-weight:900;letter-spacing:.4px;margin:6px 0 0}
-.onhold-inline{color:#ffbf66;font-weight:900}
-.veo-pin-wrap .veo-pin-onhold{position:absolute;bottom:20px;left:0;transform:translateX(-50%);padding:2px 6px;border-radius:6px;background:#b9711a;color:#fff;font:900 8px 'DM Sans',sans-serif;letter-spacing:.4px;white-space:nowrap;box-shadow:0 2px 8px #0007;display:none;pointer-events:none}
+.onhold-chip{color:#ff7a00;border-color:#ff7a00;background:#3a1f07;font-weight:900}
+.onhold-tag{color:#ff7a00;font-size:11px;font-weight:900;letter-spacing:.6px;margin:7px 0 0;text-transform:uppercase}
+.onhold-inline{color:#ff7a00;font-weight:900}
+.veo-pin-wrap .veo-pin-onhold{position:absolute;bottom:20px;left:0;transform:translateX(-50%);padding:2px 7px;border-radius:6px;background:#ff7a00;color:#fff;font:900 9px 'DM Sans',sans-serif;letter-spacing:.5px;white-space:nowrap;box-shadow:0 2px 8px #0008;display:none;pointer-events:none}
 .veo-pin-wrap.is-onhold .veo-pin-onhold{display:block}
-.veo-pin-wrap.is-onhold .veo-opportunity-marker-core{box-shadow:0 0 0 3px #ffbf66cc}
-.veo-gmap-label.is-onhold{background:#7a4a12;box-shadow:0 0 0 1px #ffbf6688,0 2px 8px #0006}
-.veo-gmap-onhold{display:inline-block;margin:4px 0 2px;padding:2px 8px;border-radius:6px;background:#7a4a12;color:#ffe4bd;font-size:11px;font-weight:900;letter-spacing:.4px}
+.veo-pin-wrap.is-onhold .veo-opportunity-marker-core{box-shadow:0 0 0 3px #ff7a00}
+.veo-gmap-label.is-onhold{background:#ff7a00;color:#fff;box-shadow:0 0 0 1px #fff6,0 2px 8px #0006;font-weight:900}
+.veo-gmap-onhold{display:inline-block;margin:4px 0 2px;padding:2px 9px;border-radius:6px;background:#ff7a00;color:#fff;font-size:12px;font-weight:900;letter-spacing:.5px}
 .drawer-box.is-locked #drawer-content input:disabled,.drawer-box.is-locked #drawer-content select:disabled,.drawer-box.is-locked #drawer-content textarea:disabled{opacity:.8;cursor:not-allowed}
 .drawer-box.is-locked form[data-form="upload-doc"],.drawer-box.is-locked form[data-form="add-comment"],.drawer-box.is-locked [data-action="delete-doc"],.drawer-box.is-locked [data-action="prompt-delete-predio"],.drawer-box.is-locked [data-action="archive-predio"]{display:none!important}
 .drawer-box.is-locked #drawer-content button[type="submit"]{display:none}

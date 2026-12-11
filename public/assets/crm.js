@@ -819,7 +819,7 @@ function drawDetail(){const d=state.drawer;if(!d)return;const p=d.predio;documen
 // ── Predio EN OPERACIÓN: sólo lectura salvo desbloqueo con credenciales del administrador ──
 state.unlocks=state.unlocks||{};
 function unlockFor(pid){const u=pid&&state.unlocks[pid];if(u&&Date.parse(u.expires_at)>Date.now())return u;if(u)delete state.unlocks[pid];return null}
-const predioReadOnly=d=>!!(d?.locked&&!unlockFor(d.predio?.id));
+const predioReadOnly=d=>!!((d?.locked&&!unlockFor(d.predio?.id))||d?.predio?.on_hold);
 function lockBanner(d){
  if(!d.locked)return '';
  const u=unlockFor(d.predio.id);
@@ -840,7 +840,7 @@ function applyPredioLock(d){
  const box=document.querySelector('#drawer .drawer-box');if(!box)return;
  const ro=predioReadOnly(d);box.classList.toggle('is-locked',ro);if(!ro)return;
  // En sólo lectura se puede navegar y CONSULTAR (ver documentos), pero no modificar.
-  const keep=new Set(['close-drawer','drawer-tab','unlock-predio','preview-doc','view-doc','focus-property']);
+  const keep=new Set(['close-drawer','drawer-tab','unlock-predio','clear-on-hold','preview-doc','view-doc','focus-property']);
  box.querySelectorAll('#drawer-content input,#drawer-content select,#drawer-content textarea').forEach(el=>{el.disabled=true});
  box.querySelectorAll('button').forEach(b=>{if(!keep.has(b.dataset.action))b.disabled=true});
 }
