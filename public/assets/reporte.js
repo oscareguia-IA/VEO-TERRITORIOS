@@ -257,5 +257,15 @@ async function present(data,opts){
 
 // Cuenta sitios y diapositivas sin dibujarlas (la vista ya no muestra la vista previa) y deja listos los trazos del mapa para Presentar.
 async function summary(data,opts){await loadTrazos();const out=build(data,opts);return {sites:out.sites,count:out.count}}
-window.VEOReport={render,summary,pdf,pdfBase64,present,PH,PH_NAME,PH_COLOR,_preload:preloadImages};
+// Monta las diapositivas en la página (una debajo de otra) y espera imágenes/fuentes, para imprimir a PDF
+// con el motor nativo de Chromium (page.pdf). No usa html2canvas → es mucho más rápido en el servidor.
+async function renderForPrint(data,opts,cfg){
+  cfg=cfg||{};await loadTrazos();
+  const out=build(data,opts);
+  const wrap=document.createElement('div');wrap.className='rep-print';wrap.innerHTML=out.html;document.body.appendChild(wrap);
+  await preloadImages(wrap,()=>{},cfg.maxImgMs||18000,{cors:false});
+  if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+  return out.count;
+}
+window.VEOReport={render,summary,pdf,pdfBase64,renderForPrint,present,PH,PH_NAME,PH_COLOR,_preload:preloadImages};
 })();
