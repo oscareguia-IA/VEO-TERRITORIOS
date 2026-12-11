@@ -183,17 +183,18 @@ async function render(target,data,opts){
 // ── PDF horizontal (16:9) ──
 function loadScript(src){return new Promise((ok,ko)=>{if([...document.scripts].some(s=>s.src.endsWith(src)))return ok();const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('No se pudo cargar '+src));document.head.appendChild(s)})}
 function waitImages(root,ms=25000){const imgs=[...root.querySelectorAll('img')];return Promise.race([Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))),new Promise(r=>setTimeout(r,ms))])}
-async function buildDoc(data,opts,onProgress=()=>{}){
+async function buildDoc(data,opts,onProgress=()=>{},cfg={}){
   await Promise.all([loadTrazos(),loadScript('/assets/vendor/html2canvas-1.4.1.min.js'),loadScript('/assets/vendor/jspdf-2.5.1.umd.min.js')]);
   const out=build(data,opts);
   const host=document.createElement('div');host.className='rep-capture';host.innerHTML=out.html;document.body.appendChild(host);
+  const scale=cfg.scale||2,maxImg=cfg.maxImgMs||60000;
   try{
-    await preloadImages(host,(n,t)=>onProgress(0,0,n,t));if(document.fonts?.ready)await document.fonts.ready;
+    await preloadImages(host,(n,t)=>onProgress(0,0,n,t),maxImg);if(document.fonts?.ready)await document.fonts.ready;
     const {jsPDF}=window.jspdf;const doc=new jsPDF({orientation:'landscape',unit:'pt',format:[960,540],compress:true});
     const slides=[...host.querySelectorAll('.rep-slide')];
     for(let i=0;i<slides.length;i++){
       onProgress(i+1,slides.length);
-      const canvas=await window.html2canvas(slides[i],{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false,width:1280,height:720,windowWidth:1280,windowHeight:720});
+      const canvas=await window.html2canvas(slides[i],{scale,useCORS:true,backgroundColor:'#ffffff',logging:false,width:1280,height:720,windowWidth:1280,windowHeight:720});
       if(i)doc.addPage([960,540],'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg',.9),'JPEG',0,0,960,540,undefined,'FAST');
     }
@@ -206,8 +207,9 @@ async function pdf(data,opts,onProgress=()=>{}){
   return out;
 }
 // Igual que pdf() pero devuelve el PDF en base64 (para generarlo desde el servidor con un navegador headless).
-async function pdfBase64(data,opts,onProgress=()=>{}){
-  const {doc}=await buildDoc(data,opts,onProgress);
+// cfg.scale baja la resolución (más rápido en el servidor); cfg.maxImgMs acota la espera de imágenes.
+async function pdfBase64(data,opts,onProgress=()=>{},cfg={}){
+  const {doc}=await buildDoc(data,opts,onProgress,cfg);
   return String(doc.output('datauristring')).split(',').pop();
 }
 
