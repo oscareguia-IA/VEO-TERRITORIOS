@@ -249,7 +249,7 @@ async function handle(req,res){
  if(key==='agente/diario'&&method==='GET'){const auth=Buffer.from(String(req.headers.authorization||''));
   // Autoriza el cron de Vercel (CRON_SECRET) o el disparador externo de GitHub Actions (AGENTE_TRIGGER_TOKEN).
   const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
-  ensure(ok,'No autorizado.',401);const solo=String(req.query.solo||'').trim();await ensureAgenteTabla();return agente.diario(solo?{solo}:{});}
+  ensure(ok,'No autorizado.',401);const solo=String(req.query.solo||'').trim();await ensureAgenteTabla();return agente.diario(solo?{solo,adjunto:String(req.query.adjunto||'')==='1'}:{});}
  // Página de impresión del reporte ejecutivo: datos ya incrustados + reporte.js; la abre el navegador headless (lib/reporte-pdf.js)
  // y ejecuta window.__generar() → VEOReport.pdfBase64(). Autorizada por token (igual que agente/diario), sin sesión de usuario.
  if(key==='reporte-impresion'&&method==='GET'){
