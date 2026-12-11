@@ -225,8 +225,20 @@ async function ensureAgenteTabla(){
    enviado_at timestamptz not null default now())`);
  agenteTablaLista=true;
 }
+// Columnas de "On Hold" en veo_predios (se agregan solas, idempotente). Registro: db/migraciones/20261210_predios_on_hold.sql
+let prediosExtraLista=false;
+async function ensurePrediosExtra(){
+ if(prediosExtraLista||!pgrest.enabled())return;
+ await pgrest.raw(`alter table veo_predios
+   add column if not exists on_hold boolean not null default false,
+   add column if not exists on_hold_reason text,
+   add column if not exists on_hold_by bigint,
+   add column if not exists on_hold_at timestamptz`);
+ prediosExtraLista=true;
+}
 // Arma los datos del reporte ejecutivo (predios + fotos con liga firmada). Lo usan /api/report y /api/reporte-impresion.
 async function buildReport(){
+ await ensurePrediosExtra();
  const docCols='id,predio_id,doc_type,storage_path,original_filename,created_at,taken_at,thumb_path';
  const [ps,users,documents,comments]=await Promise.all([list('veo_predios',{active:'eq.true',order:'updated_at.desc',limit:3000}),list('veo_users'),list('veo_documents',{select:docCols,limit:10000}),list('veo_comments',{order:'created_at.desc',limit:3000})]);
  const names=Object.fromEntries(users.map(x=>[x.id,x.display_name]));const byP={};for(const d of documents)(byP[d.predio_id]=byP[d.predio_id]||[]).push(d);
@@ -306,6 +318,7 @@ async function handle(req,res){
   const result={user:safeUser(me),csrf,must_change_password:me.must_change_password};
   if(me.must_change_password)return result;
   // Brokers: la base filtra sus predios; canSee() se mantiene como segunda barrera.
+  await ensurePrediosExtra();
   const predioQuery={active:'eq.true',order:'updated_at.desc',limit:3000};if(me.role==='broker')predioQuery.broker_id=`eq.${+me.id}`;
   const docCols='id,predio_id,doc_type,storage_path,original_filename,uploaded_by_name,created_at,geo_lat,geo_lng,geo_source,taken_at,thumb_path';
   const [users,ps,documents,requests,activity]=await Promise.all([list('veo_users',{order:'id.asc'}),list('veo_predios',predioQuery),list('veo_documents',{select:docCols,limit:10000}),list('veo_requests',{order:'created_at.desc',limit:1000}),list('veo_activity',{order:'created_at.desc',limit:50})]);
@@ -315,7 +328,7 @@ async function handle(req,res){
   const onMap=d=>phaseOf.get(d.predio_id)!=='EN_OPERACION'||['foto','operacion'].includes(d.doc_type);
   const media=mediaByPredio(documents.filter(onMap));
   const docsCount=new Map(),pendingCount=new Map();for(const d of documents)docsCount.set(d.predio_id,(docsCount.get(d.predio_id)||0)+1);for(const r of requests)if(r.status==='pendiente')pendingCount.set(r.predio_id,(pendingCount.get(r.predio_id)||0)+1);
-  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),...(canOperacion(me)&&hik.configured()?{cameras:await camerasConPauta()}:{}),users:await withLoginLock(me,(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser)),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
+  return {...result,maps_js_key:String(process.env.VEO_GOOGLE_MAPS_KEY||'').trim(),...(canOperacion(me)&&hik.configured()?{cameras:await camerasConPauta()}:{}),users:await withLoginLock(me,(mayManage(me)?users:me.role==='broker'?users.filter(x=>x.id===me.id):users.filter(x=>x.active&&x.role==='broker')).map(safeUser)),predios:visible.map(p=>({...p,broker_name:names[p.broker_id]||'Sin asignar',on_hold_by_name:p.on_hold_by?(names[p.on_hold_by]||'—'):null,docs_count:docsCount.get(p.id)||0,media:media[p.id]||[],pending_count:pendingCount.get(p.id)||0})),requests:requests.filter(r=>ids.has(r.predio_id)),photos:documents.filter(d=>ids.has(d.predio_id)&&onMap(d)&&d.geo_lat!=null&&d.geo_lng!=null).map(d=>({id:d.id,predio_id:d.predio_id,lat:d.geo_lat,lng:d.geo_lng,source:d.geo_source,filename:d.original_filename,media:mediaKind(d)?[mediaItem(d)]:[],taken_at:d.taken_at||d.created_at})),activity:activity.filter(a=>a.predio_id==null||ids.has(a.predio_id)),corridors:null,weights:WEIGHTS};
  }
  ensure(!me.must_change_password,'Debes cambiar la contraseña temporal antes de continuar.',403);
  if(key==='users'&&method==='POST'){
@@ -405,7 +418,8 @@ async function handle(req,res){
   const pid=Number(parts[1]);ensure(Number.isSafeInteger(pid)&&pid>0,'ID inválido.');const p=await predioFor(me,pid);
   if(parts.length===2&&method==='GET'){
    const [docs,comments,activity,requests]=await Promise.all([list('veo_documents',{predio_id:`eq.${pid}`,order:'created_at.asc'}),list('veo_comments',{predio_id:`eq.${pid}`,order:'created_at.asc'}),list('veo_activity',{predio_id:`eq.${pid}`,order:'created_at.asc'}),list('veo_requests',{predio_id:`eq.${pid}`,order:'created_at.desc'})]);
-   return {predio:p,documents:docs,comments,history:activity.map(x=>({...x,author:x.user_name})),requests,next_requirements:p.phase===LAST_PHASE?[]:reqItems(p,docs,PHASES[PHASES.indexOf(p.phase)+1]),readiness:readiness(p,docs),can_edit:canEdit(me,p),locked:isLocked(p),unlocked:isLocked(p)&&unlockValid(req,me,p)};
+   const holdName=p.on_hold_by?((await one('veo_users',{id:`eq.${p.on_hold_by}`}))?.display_name||null):null;
+   return {predio:{...p,on_hold_by_name:holdName},documents:docs,comments,history:activity.map(x=>({...x,author:x.user_name})),requests,next_requirements:p.phase===LAST_PHASE?[]:reqItems(p,docs,PHASES[PHASES.indexOf(p.phase)+1]),readiness:readiness(p,docs),can_edit:canEdit(me,p),can_unhold:isAdm(me),locked:isLocked(p),unlocked:isLocked(p)&&unlockValid(req,me,p)};
   }
   if(parts[2]==='unlock'&&method==='POST'){
    ensure(isLocked(p),'Este predio no está bloqueado.');ensure(canEdit(me,p)||mayManage(me),'No tienes acceso a este predio.',403);
@@ -437,6 +451,20 @@ async function handle(req,res){
   }
   if(parts[2]==='comments'&&method==='POST'){ensure(canEdit(me,p),'No puedes comentar.',403);ensureUnlocked(req,me,p);ensure(cleanText(b.body,5000),'Comentario vacío.');await add('veo_comments',{predio_id:pid,user_id:me.id,author:me.display_name,body:cleanText(b.body,5000)});await audit(me,pid,'comentario','Agregó comentario');return{ok:true}}
   if(parts[2]==='archive'&&method==='POST'){ensure(mayManage(me),'Sólo supervisión puede archivar.',403);ensureUnlocked(req,me,p);await patch('veo_predios',pid,{active:!!b.restore,updated_at:new Date().toISOString()});await audit(me,pid,'archivo',b.restore?'Restauró predio':'Archivó predio');return{ok:true}}
+  if(parts[2]==='on-hold'&&method==='POST'){
+   await ensurePrediosExtra();
+   if(b.on_hold===false){
+    // Desbloquear (quitar On Hold): sólo el administrador (admin / dg).
+    ensure(isAdm(me),'Sólo un administrador puede quitar el estado On Hold.',403);
+    await patch('veo_predios',pid,{on_hold:false,on_hold_reason:null,on_hold_by:null,on_hold_at:null,updated_at:new Date().toISOString()});
+    await audit(me,pid,'on_hold','Quitó el estado On Hold del predio');return{ok:true};
+   }
+   // Poner On Hold: el broker puede sobre sus propios predios; supervisión sobre todos. Motivo obligatorio.
+   ensure(canEdit(me,p),'No puedes poner este predio en On Hold.',403);
+   const motivo=cleanText(b.reason,1000);ensure(motivo.length>=5,'Debes explicar el motivo del On Hold (campo obligatorio).');
+   await patch('veo_predios',pid,{on_hold:true,on_hold_reason:motivo,on_hold_by:me.id,on_hold_at:new Date().toISOString(),updated_at:new Date().toISOString()});
+   await audit(me,pid,'on_hold','Puso el predio en On Hold · Motivo: '+motivo);return{ok:true};
+  }
   if(parts[2]==='request'&&method==='POST'){ensure(canEdit(me,p),'No puedes solicitar avance.',403);const to=PHASES[PHASES.indexOf(p.phase)+1];ensure(to,'El predio ya está en operación.');const docs=await list('veo_documents',{predio_id:`eq.${pid}`});const missing=reqItems(p,docs,to).filter(x=>!x.done).map(x=>x.label);ensure(!missing.length,'Faltan requisitos: '+missing.join('; '));const pending=await list('veo_requests',{predio_id:`eq.${pid}`,status:'eq.pendiente'});ensure(!pending.length,'Ya hay una solicitud pendiente.');await add('veo_requests',{predio_id:pid,from_phase:p.phase,to_phase:to,code:p.code,alias:p.alias,requester_name:me.display_name,reason:cleanText(b.reason,500)});await audit(me,pid,'solicitud',`Solicitó avance a ${to}`);return {ok:true}}
   if(parts[2]==='documents'&&parts[3]==='sign'&&method==='POST'){
    ensure(canEdit(me,p),'Sin permiso para adjuntar.',403);ensureUnlocked(req,me,p);ensure(DOC_TYPES.has(b.doc_type),'Tipo documental no válido.');ensure(Number.isSafeInteger(b.size_bytes)&&b.size_bytes>0&&b.size_bytes<=MAX_FILE,'El archivo debe ser de máximo 45 MB.');

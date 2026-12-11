@@ -212,6 +212,36 @@ test('broker sólo ve y edita sus predios', async () => {
   assert.equal((await call('PATCH', 'predios/1', { cookie, csrf, body: { alias: 'ok' } })).status, 200);
 });
 
+test('On Hold: el broker bloquea los suyos con motivo; sólo el administrador desbloquea', async () => {
+  const ana = await addUser('ana', 'admin'); const beto = await addUser('beto', 'broker'); const caro = await addUser('caro', 'broker');
+  db.veo_predios.push({ id: 1, code: 'VEO-01-00001', alias: 'De Beto', broker_id: beto.id, created_by: 1, active: true, phase: 'SEGUIMIENTO' },
+                      { id: 2, code: 'VEO-01-00002', alias: 'De Caro', broker_id: caro.id, created_by: 1, active: true, phase: 'SEGUIMIENTO' });
+  const b = await loginAs('beto');
+  // Motivo obligatorio
+  assert.equal((await call('POST', 'predios/1/on-hold', { cookie: b.cookie, csrf: b.csrf, body: { on_hold: true, reason: 'no' } })).status, 400);
+  // El broker no puede tocar un predio ajeno
+  assert.equal((await call('POST', 'predios/2/on-hold', { cookie: b.cookie, csrf: b.csrf, body: { on_hold: true, reason: 'motivo válido' } })).status, 404);
+  // Bloquea el propio con motivo
+  const puso = await call('POST', 'predios/1/on-hold', { cookie: b.cookie, csrf: b.csrf, body: { on_hold: true, reason: 'En pausa por permiso municipal' } });
+  assert.equal(puso.status, 200);
+  const p1 = db.veo_predios.find(p => p.id === 1);
+  assert.equal(p1.on_hold, true);
+  assert.equal(p1.on_hold_reason, 'En pausa por permiso municipal');
+  assert.equal(p1.on_hold_by, beto.id);
+  assert.ok(p1.on_hold_at);
+  // El broker NO puede desbloquear
+  assert.equal((await call('POST', 'predios/1/on-hold', { cookie: b.cookie, csrf: b.csrf, body: { on_hold: false } })).status, 403);
+  assert.equal(db.veo_predios.find(p => p.id === 1).on_hold, true);
+  // El administrador sí
+  const a = await loginAs('ana');
+  const quito = await call('POST', 'predios/1/on-hold', { cookie: a.cookie, csrf: a.csrf, body: { on_hold: false } });
+  assert.equal(quito.status, 200);
+  const p1b = db.veo_predios.find(p => p.id === 1);
+  assert.equal(p1b.on_hold, false);
+  assert.equal(p1b.on_hold_reason, null);
+  assert.equal(p1b.on_hold_by, null);
+});
+
 test('al reasignar un predio, el broker que lo creó pierde el acceso', async () => {
   await addUser('ana', 'admin'); const beto = await addUser('beto', 'broker'); const caro = await addUser('caro', 'broker');
   // Beto lo registró, pero hoy está asignado a Caro

@@ -144,6 +144,7 @@ class VEOMapNative{
     const label=document.createElement('div');label.className='veo-pin-name';wrap.append(label);
     const b=document.createElement('button');b.type='button';b.className='veo-opportunity-marker';b.dataset.opportunityId=item.id;
     b.innerHTML='<span class="veo-opportunity-marker-core"></span>';wrap.append(b);
+    const hold=document.createElement('div');hold.className='veo-pin-onhold';hold.textContent='⏸ ON HOLD';wrap.append(hold);
     const bubble=document.createElement('div');bubble.className='veo-pin-hover';
     const heading=document.createElement('strong'),sub=document.createElement('small');bubble.append(heading,sub);
     const a=document.createElement('a');a.className='veo-google-action';a.target='_blank';a.rel='noopener noreferrer';a.textContent='↗ Ver en Google Maps';
@@ -153,6 +154,7 @@ class VEOMapNative{
     bubble.append(a);wrap.append(bubble);this.markerPane.append(wrap);this.markerNodes.set(k,wrap);
    }
    wrap.style.display='block';wrap.style.left=x+'px';wrap.style.top=y+'px';wrap.style.setProperty('--marker-color',item.color||'#fa3b74');
+   wrap.classList.toggle('is-onhold',!!item.onHold);
    wrap.querySelector('.veo-pin-name').textContent=item.name||item.label||'Predio VEO';
    const btn=wrap.querySelector('.veo-opportunity-marker');btn.title=item.label||'Abrir expediente';btn.setAttribute('aria-label',item.label||'Ver expediente');
    wrap.querySelector('.veo-pin-hover strong').textContent=item.name||'Predio VEO';

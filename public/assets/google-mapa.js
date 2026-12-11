@@ -154,7 +154,7 @@
           icon:isPhoto
             ?{path:gm.SymbolPath.CIRCLE,scale:6,fillColor:item.color||'#fa3b74',fillOpacity:1,strokeColor:'#ffffff',strokeWeight:2}
             :{url:pinSvg(item.color||'#fa3b74'),scaledSize:new gm.Size(30,39),anchor:new gm.Point(15,38),labelOrigin:new gm.Point(15,-10)},
-          label:isPhoto?null:{text:String(item.name||'').slice(0,28),className:'veo-gmap-label',color:'#ffffff',fontSize:'12px',fontWeight:'700'}
+          label:isPhoto?null:{text:(item.onHold?'⏸ ':'')+String(item.name||'').slice(0,28),className:'veo-gmap-label'+(item.onHold?' is-onhold':''),color:'#ffffff',fontSize:'12px',fontWeight:'700'}
         });
         const show=()=>{if(this.openKey===key)return;this.openKey=key;this.info.setContent(this.balloonHtml(item));this.info.open({map:this.map,anchor:marker})};
         // Si el pin está dentro de un grupo, acercar hasta que se separe y luego abrir su globo
@@ -196,6 +196,7 @@
       }
       return `<div class="veo-gmap-info">${gallery}`+
         `<strong class="veo-gmap-title">${esc(item.name||'Predio VEO')}</strong>`+
+        (item.onHold?`<span class="veo-gmap-onhold">⏸ ON HOLD</span>`:'')+
         `<small class="veo-gmap-sub">${esc(item.code||'')}</small>`+
         (item.corridorName?`<small class="veo-gmap-corr">${esc(item.corridorName)}</small>`:'')+
         (Number.isFinite(+item.score)&&item.score!==null&&item.score!==''?(()=>{const s=Math.max(0,Math.min(100,Math.round(+item.score))),c=s>=70?'ok':s>=50?'mid':'low';return `<div class="veo-gmap-score ${c}"><span>Calificación</span><b>${s}%</b><i><em style="width:${s}%"></em></i></div>`})():'')+
