@@ -856,7 +856,7 @@ test('reporte: cada foto trae liga directa firmada (sin redirección) para la pr
 });
 
 // ── Agente de monitoreo (resumen diario por correo) ─────────────
-function agenteFalso({ camaraCaida = false, corte = null, appDest = null } = {}) {
+function agenteFalso({ camaraCaida = false, corte = null, appDest = null, antier = null, actividad = null, prediosExtra = [] } = {}) {
   const ag = require('../lib/agente.js'), prev = { ...ag._src }, enviados = [];
   const ahora = new Date('2026-12-09T14:00:00Z');
   // LIN_ORI: sobrecupo (7,500 de 6,480 slots). RC_ORI: sólo 3 h reproducidas (posible pantalla apagada).
@@ -890,14 +890,16 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null } = {})
       if (sql.includes('from veo_agente_destinatarios')) return appDest || [];
       if (sql.includes('veo_navori_cierre')) { if (!corte) throw Object.assign(new Error('relation "veo_navori_cierre" does not exist'), { code: '42P01' }); return corte; }
       if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
+      if (sql.includes('vendidos_dia')) return antier || [];
       if (sql.includes('as cliente')) { consultas.push(vals); return clientes; }
       if (sql.includes('as sincronizado')) { consultas.push(vals); return pantallas; }
       if (sql.includes('as ayer')) return [{ ayer: '2026-12-08' }];
       if (sql.includes('from veo_predios')) return [
         { id: 1, code: 'VEO-11-00011', alias: 'CNCI <b>', phase: 'EN_OPERACION', permiso_status: 'autorizado', clausula_condicional: true, broker_id: 2, broker: 'BETO', ultimo_movimiento: '2026-11-01T00:00:00Z', docs: ['contrato', 'memoria_calculo', 'factibilidad_electrica'] },
         { id: 2, code: 'VEO-06-00015', alias: 'Morones', phase: 'PRIMER_CONTACTO', permiso_status: 'rechazado', clausula_condicional: false, broker_id: null, broker: null, ultimo_movimiento: '2026-11-20T00:00:00Z', docs: [] },
+        ...prediosExtra,
       ];
-      if (sql.includes('from veo_activity')) return [{ kind: 'alta', detail: 'Nuevo predio VEO-06-00015', user_name: 'BETO', created_at: '2026-12-09T01:00:00Z', code: 'VEO-06-00015', alias: 'Morones' }];
+      if (sql.includes('from veo_activity')) return actividad || [{ kind: 'alta', detail: 'Nuevo predio VEO-06-00015', user_name: 'BETO', created_at: '2026-12-09T01:00:00Z', code: 'VEO-06-00015', alias: 'Morones' }];
       if (sql.includes('from veo_requests')) return [{ code: 'VEO-06-00015', alias: 'Morones', from_phase: 'PRIMER_CONTACTO', to_phase: 'SEGUIMIENTO', requester_name: 'BETO', created_at: '2026-12-05T14:00:00Z' }];
       throw new Error('consulta inesperada');
     } },
@@ -1197,4 +1199,61 @@ test('agente: las pantallas salen del corte de las 23:59 del día anterior, no d
     assert.ok(ag.html(r).includes('Corte de las 23:59'));
     assert.match(ag.texto(r), /corte de las 23:59/);
   } finally { restaurar(); }
+});
+
+test('agente: Puntos de atención — clientes vs meta de 12, comparación diaria, CRM con motivos y estatus', async () => {
+  const antier = [{ pantalla: 'RC_ORI', vendidos_dia: ['BEBIDAS MUNDIALES'] }, { pantalla: 'LIN_ORI', vendidos_dia: [] }];
+  const actividad = [ // más reciente primero, como la consulta real
+    { kind: 'on_hold', detail: 'Puso el predio en On Hold · Motivo: El dueño pide revisar en enero.', user_name: 'ANA', created_at: '2026-12-09T03:00:00Z', code: 'VEO-14-00009', alias: 'Fundidora' },
+    { kind: 'cancelacion', detail: 'Canceló el predio · Motivo: La altura debe ser mayor a 22 m.', user_name: 'ANA', created_at: '2026-12-09T02:00:00Z', code: 'VEO-02-00013', alias: 'Uros Market' },
+  ];
+  const prediosExtra = [
+    { id: 3, code: 'VEO-02-00013', alias: 'Uros Market', phase: 'SEGUIMIENTO', cancelled: true, broker_id: 2, permiso_status: 'no_iniciado', ultimo_movimiento: '2026-11-01T00:00:00Z', docs: [] },
+    { id: 4, code: 'VEO-14-00009', alias: 'Fundidora', phase: 'CIERRE', on_hold: true, broker_id: 2, permiso_status: 'autorizado', clausula_condicional: true, ultimo_movimiento: '2026-11-01T00:00:00Z', docs: ['contrato', 'memoria_calculo', 'factibilidad_electrica', 'programa_obra'] },
+  ];
+  const { ag, enviados, restaurar } = agenteFalso({ antier, actividad, prediosExtra });
+  Object.assign(ag._src, { navori: { pauta: async () => ({ periodo: { actualizado: '2026-12-09T13:59:00Z' }, pantallas: {
+    LIN_ORI: { venta: [{ cliente: 'BEBIDAS MUNDIALES', spots: 5, slots: 5 }, { cliente: 'Plaza Sendero', spots: 3, slots: 3 }], filler: [] },
+    RC_ORI: { venta: [], filler: [{ cliente: 'VEO', spots: 9, slots: 9 }] } } }) } });
+  const envPrev = { k: process.env.RESEND_API_KEY, p: process.env.VEO_AGENTE_PARA, x: process.env.VEO_AGENTE_PUNTOS };
+  process.env.RESEND_API_KEY = 're_test'; process.env.VEO_AGENTE_PARA = 'oscar_eguia@vantamedia.mx'; delete process.env.VEO_AGENTE_PUNTOS;
+  try {
+    const r = await ag.reporte();
+    const P = r.puntos;
+    // Ayer: LIN_ORI 1 vendido (BEBIDAS MUNDIALES, que antier estaba en RC_ORI) → cambio de pantalla, sin crecer
+    const lin = P.ayer.filas.find(f => f.pantalla === 'LIN_ORI');
+    assert.deepEqual([lin.vendidos, lin.filler, lin.pct], [1, 11, 8], 'la barra es vendidos / 12');
+    assert.equal(P.ayer.filas[0].pantalla, 'LIN_ORI', 'orden de las cámaras');
+    assert.deepEqual([P.ayer.total, P.ayer.meta, P.ayer.delta], [1, 24, 0]);
+    assert.match(P.ayer.comentario.texto, /Nos mantuvimos/);
+    assert.match(P.ayer.comentario.texto, /BEBIDAS MUNDIALES se cambió de RC_ORI a LIN_ORI/);
+    assert.match(P.ayer.comentario.consejo, /RC_ORI sigue con 0 de 12/);
+    assert.match(P.ayer.comentario.consejo, /Faltan 23 clientes para la meta de 24/);
+    // Hoy: entra Plaza Sendero → crecimos +1; venta cruzada sugerida
+    assert.equal(P.hoy.delta, 1);
+    assert.equal(P.hoy.comentario.tono, 'sube');
+    assert.match(P.hoy.comentario.texto, /¡Crecimos!.*Entró Plaza Sendero en LIN_ORI/);
+    assert.match(P.hoy.comentario.consejo, /BEBIDAS MUNDIALES ya compró LIN_ORI: ofrécele también RC_ORI/);
+    // CRM: los cancelados no cuentan; la pausa y la cancelación aparecen con su motivo; el pipeline bajó 1
+    assert.equal(r.total, 3, 'el cancelado no cuenta en el total');
+    assert.deepEqual([P.crm.pipeline, P.crm.pipelineAyer, P.crm.delta], [2, 3, -1]);
+    assert.deepEqual(P.crm.eventos.map(e => e.tipo), ['cancelado', 'pausa']);
+    assert.equal(P.crm.eventos[0].motivo, 'La altura debe ser mayor a 22 m.');
+    assert.match(P.crm.texto, /decreció.*por 1 cancelación/);
+    assert.ok(!r.estancados.some(p => p.code === 'VEO-14-00009'), 'un predio en pausa no es "estancado"');
+    // Estatus: RC_ORI con 3 h ayer → problema; LIN_ORI sin problema
+    assert.deepEqual(P.estatus.map(x => [x.pantalla, x.ok]), [['LIN_ORI', true], ['RC_ORI', false]]);
+    assert.match(P.estatus[1].problemas.join(), /sólo reprodujo 3 h/);
+    // Sólo la prueba (?solo=) lleva el nuevo resumen; el envío diario normal todavía no
+    await ag.diario({ solo: 'oscar_eguia@vantamedia.mx' });
+    const prueba = enviados.at(-1).body;
+    assert.deepEqual(prueba.to, ['oscar_eguia@vantamedia.mx']);
+    assert.ok(prueba.html.includes('Comentario del agente') && prueba.html.includes('Uros Market') && prueba.html.includes('La altura debe ser mayor a 22 m.'));
+    assert.match(prueba.text, /PUNTOS DE ATENCIÓN/);
+    await ag.diario({ forzar: true });
+    assert.ok(!enviados.at(-1).body.html.includes('Comentario del agente'), 'el diario a todos sigue igual hasta activarlo');
+  } finally {
+    restaurar();
+    for (const [k, v] of [['RESEND_API_KEY', envPrev.k], ['VEO_AGENTE_PARA', envPrev.p], ['VEO_AGENTE_PUNTOS', envPrev.x]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 });
