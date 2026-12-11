@@ -267,6 +267,14 @@ async function handle(req,res){
    +'</body></html>';
   res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(page);return null;
  }
+ // Diagnóstico temporal: ejecuta la generación del PDF y devuelve el error exacto si falla. Token (como agente/diario).
+ if(key==='agente/diag-pdf'&&method==='GET'){
+  const auth=Buffer.from(String(req.headers.authorization||''));
+  const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
+  ensure(ok,'No autorizado.',401);
+  try{const t0=Date.now();const buf=await require('../lib/reporte-pdf').generarPdf({base:'https://veocrm.vercel.app',token:String(process.env.AGENTE_TRIGGER_TOKEN||process.env.CRON_SECRET||'').trim()});return {ok:true,bytes:buf.length,ms:Date.now()-t0};}
+  catch(e){return {ok:false,error:String((e&&e.message)||e),stack:String((e&&e.stack)||'').split('\n').slice(0,5)};}
+ }
  if(key==='login'&&method==='POST')return login(req.body||{},res,req);
  const {u:me,csrf}=await session(req,res);
  // Dashboard de venta (app externa con acceso privado): VEO inicia sesión por el usuario y lo sirve en la misma ventana.
