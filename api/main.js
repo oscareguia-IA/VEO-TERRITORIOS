@@ -261,7 +261,8 @@ async function handle(req,res){
   const opts=JSON.stringify({phases:PHASES,corridor:0,user:'VEO Territorios'}).replace(/</g,'\\u003c');
   const v=Date.now();
   const page='<!doctype html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/app.css?v='+v+'">'
-   +'<style>@page{size:1280px 720px;margin:0}html,body{margin:0;padding:0;background:#fff}'
+   +'<style>@page{size:800px 450px;margin:0}html,body{margin:0;padding:0;background:#fff}'
+   +'.rep-print{zoom:.625}'
    +'.rep-print .rep-slide{margin:0;page-break-after:always;break-after:page}'
    +'.rep-print .rep-slide:last-child{page-break-after:auto;break-after:auto}</style></head><body>'
    +'<script>window.__REPORT_DATA__='+data+';window.__REPORT_OPTS__='+opts+';</script>'
