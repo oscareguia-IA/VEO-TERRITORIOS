@@ -264,7 +264,7 @@ async function handle(req,res){
    +'<style>html,body{margin:0;padding:0;background:#fff}</style></head><body>'
    +'<script>window.__REPORT_DATA__='+data+';window.__REPORT_OPTS__='+opts+';</script>'
    +'<script src="/assets/reporte.js?v='+v+'"></script>'
-   +'<script>window.__generar=async function(){return await window.VEOReport.pdfBase64(window.__REPORT_DATA__,window.__REPORT_OPTS__,function(){},{scale:1.3,maxImgMs:10000})};window.__ready=true;</script>'
+   +'<script>window.__generar=async function(){return await window.VEOReport.pdfBase64(window.__REPORT_DATA__,window.__REPORT_OPTS__,function(){},{scale:1,maxImgMs:5000})};window.__ready=true;</script>'
    +'</body></html>';
   res.statusCode=200;res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(page);return null;
  }
