@@ -1,29 +1,75 @@
 name: Agente VEO · resumen diario 8:00 Monterrey
 
+# Objetivo: que el correo salga lo más cerca posible de las 8:00:00 (hora de Monterrey, UTC-6 todo el año).
+#
+# GitHub arranca las tareas programadas con retraso (en diciembre de 2026 la de las 8:00 arrancó a las 9:34 y 9:43)
+# y a veces se salta alguna. Por eso:
+#   1. Se programan varias corridas de madrugada, en minutos poco concurridos (no en punto).
+#   2. Cada corrida, si llega antes de las 8:00, espera hasta las 8:00:00 en punto y entonces llama al agente.
+#   3. Insiste: reintenta cada 45 s hasta que el agente responda que el correo del día ya salió
+#      (estado «enviado» o «ya_enviado»), hasta las 11:00. Si no lo logra, la corrida falla y GitHub avisa por correo.
+# Varias corridas (y el cron de Vercel) pueden llamar a la vez: el candado del agente garantiza un solo correo por día
+# y la llave de Resend por destinatario evita duplicados aunque un intento se corte a medias.
+# Corrida manual (Run workflow): si es antes de las 8:00 espera; si ya pasó, manda el del día sólo si aún no salió.
+
 on:
   schedule:
-    - cron: '0 14 * * *'
+    - cron: '17 11 * * *'  # 5:17 Monterrey
+    - cron: '41 12 * * *'  # 6:41
+    - cron: '23 13 * * *'  # 7:23
+    - cron: '9 14 * * *'   # 8:09 (respaldo por si GitHub se saltó las anteriores)
   workflow_dispatch: {}
 
-concurrency:
-  group: agente-diario
-  cancel-in-progress: false
+# Sin grupo de concurrencia a propósito: con uno, GitHub cancelaría las corridas en espera y podría
+# quedarse sólo la más tardía.
 
 jobs:
   enviar:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 360
     steps:
-      - name: Llamar al agente
+      - name: Esperar a las 8:00 e insistir hasta que el correo salga
         env:
           AGENTE_TRIGGER_TOKEN: ${{ secrets.AGENTE_TRIGGER_TOKEN }}
+          TZ: America/Monterrey
         run: |
+          set -u
           if [ -z "$AGENTE_TRIGGER_TOKEN" ]; then
             echo "::error::Falta el secreto AGENTE_TRIGGER_TOKEN."
             exit 1
           fi
-          code=$(curl -sS --max-time 90 -o /tmp/resp.json -w '%{http_code}' \
-            -H "Authorization: Bearer $AGENTE_TRIGGER_TOKEN" \
-            "https://veocrm.vercel.app/api/agente/diario")
-          echo "HTTP $code"; cat /tmp/resp.json 2>/dev/null; echo
-          [ "$code" = "200" ]
+          objetivo=$(date -d 'today 08:00:00' +%s)
+          limite=$(date -d 'today 11:00:00' +%s)
+          ahora=$(date +%s)
+          echo "Arranque: $(date '+%F %T %Z') · evento: $GITHUB_EVENT_NAME"
+          if [ "$ahora" -ge "$limite" ]; then
+            if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
+              echo "Ya pasaron las 11:00 en Monterrey; esta corrida programada no hace nada."
+              exit 0
+            fi
+            limite=$((ahora + 1800))  # corrida manual tardía: insiste 30 min
+          fi
+          if [ "$ahora" -lt "$objetivo" ]; then
+            echo "Esperando $((objetivo - ahora)) s, hasta las 08:00:00…"
+            sleep $((objetivo - ahora))
+          fi
+          intento=0
+          while :; do
+            intento=$((intento + 1))
+            code=$(curl -sS --max-time 90 -o /tmp/resp.json -w '%{http_code}' \
+              -H "Authorization: Bearer $AGENTE_TRIGGER_TOKEN" \
+              "https://veocrm.vercel.app/api/agente/diario" || true)
+            estado=$(jq -r '.estado // empty' /tmp/resp.json 2>/dev/null || true)
+            echo "$(date '+%T') intento $intento · HTTP ${code:-000} · estado: ${estado:-?}"
+            cat /tmp/resp.json 2>/dev/null; echo
+            if [ "$code" = "200" ] && { [ "$estado" = "enviado" ] || [ "$estado" = "ya_enviado" ]; }; then
+              echo "Listo: el correo del día ya salió."
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$limite" ]; then
+              echo "::error::El correo del día todavía no consta como enviado (último HTTP ${code:-000}, estado ${estado:-?})."
+              exit 1
+            fi
+            rm -f /tmp/resp.json
+            sleep 45
+          done
