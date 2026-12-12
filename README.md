@@ -27,7 +27,7 @@ Ver `.env.example`:
 | `RESEND_API_KEY` | Agente de monitoreo: clave de Resend para mandar el correo |
 | `VEO_AGENTE_DE` | Agente de monitoreo (opcional): remitente con dominio validado en Resend, p. ej. `VEO Territorios <alertas@tudominio.mx>`. Sin ella sale de `onboarding@resend.dev` (remitente de pruebas) |
 | `VEO_AGENTE_PARA` | Agente de monitoreo (respaldo): destinatarios separados por coma; sólo se usa si falla la lista administrada desde la app |
-| `VEO_AGENTE_PUNTOS` | Agente de monitoreo (opcional): `1` incluye «Puntos de atención» en el envío diario a todos |
+| `VEO_AGENTE_PUNTOS` | Agente de monitoreo (opcional): `0` quita del envío diario el resumen nuevo de «Puntos de atención» (por omisión va incluido) |
 
 ### Agente de monitoreo (resumen diario por correo)
 

@@ -1340,14 +1340,17 @@ test('agente: Puntos de atención — clientes vs meta de 12, comparación diari
     // Estatus: RC_ORI con 3 h ayer → problema; LIN_ORI sin problema
     assert.deepEqual(P.estatus.map(x => [x.pantalla, x.ok]), [['LIN_ORI', true], ['RC_ORI', false]]);
     assert.match(P.estatus[1].problemas.join(), /sólo reprodujo 3 h/);
-    // Sólo la prueba (?solo=) lleva el nuevo resumen; el envío diario normal todavía no
+    // La prueba (?solo=) y el envío diario llevan el resumen nuevo; VEO_AGENTE_PUNTOS=0 lo quita del diario
     await ag.diario({ solo: 'oscar_eguia@vantamedia.mx' });
     const prueba = enviados.at(-1).body;
     assert.deepEqual(prueba.to, ['oscar_eguia@vantamedia.mx']);
     assert.ok(prueba.html.includes('Comentario del agente') && prueba.html.includes('Uros Market') && prueba.html.includes('La altura debe ser mayor a 22 m.'));
     assert.match(prueba.text, /PUNTOS DE ATENCIÓN/);
     await ag.diario({ forzar: true });
-    assert.ok(!enviados.at(-1).body.html.includes('Comentario del agente'), 'el diario a todos sigue igual hasta activarlo');
+    assert.ok(enviados.at(-1).body.html.includes('Comentario del agente'), 'el envío diario a todos ya lleva el resumen nuevo');
+    process.env.VEO_AGENTE_PUNTOS = '0';
+    await ag.diario({ forzar: true });
+    assert.ok(!enviados.at(-1).body.html.includes('Comentario del agente'), 'con VEO_AGENTE_PUNTOS=0 vuelve al formato anterior');
   } finally {
     restaurar();
     for (const [k, v] of [['RESEND_API_KEY', envPrev.k], ['VEO_AGENTE_PARA', envPrev.p], ['VEO_AGENTE_PUNTOS', envPrev.x]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
