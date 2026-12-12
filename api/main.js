@@ -267,8 +267,8 @@ async function handle(req,res){
  ensure(['GET','POST','PATCH','DELETE'].includes(method)||(method==='PUT'&&parts[0]==='venta'),'Método no permitido.',405);env();
  if(method!=='GET')validateOrigin(req);
  if(key==='health'&&method==='GET'){await list('veo_users',{select:'id',limit:1});return {ok:true,service:'veo-territorios',mode:'multiusuario',database:'connected'};}
- // Agente de monitoreo (resumen diario por correo): lo llama la tarea programada de Vercel (vercel.json → crons)
- // con «Authorization: Bearer CRON_SECRET». Sin sesión de usuario; sólo lee datos y manda el correo.
+ // Agente de monitoreo (resumen diario por correo): lo llaman GitHub Actions (principal; insiste desde las 8:00) y el cron de Vercel (respaldo)
+ // con «Authorization: Bearer AGENTE_TRIGGER_TOKEN / CRON_SECRET». Sin sesión de usuario. Responde `estado` (ver lib/agente.js).
  if(key==='agente/diario'&&method==='GET'){const auth=Buffer.from(String(req.headers.authorization||''));
   // Autoriza el cron de Vercel (CRON_SECRET) o el disparador externo de GitHub Actions (AGENTE_TRIGGER_TOKEN).
   const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});

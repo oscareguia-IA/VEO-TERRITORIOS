@@ -869,6 +869,7 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null, antier
   const consultas = [];
   const pdfCalls = { n: 0 }; // cuántas veces se "generó" el PDF del reporte
   const envios = new Map(); // candado idempotente simulado: fecha -> { fecha, para, resend_id }
+  const llaves = new Set(); // Idempotency-Key ya usadas en el Resend falso
   Object.assign(ag._src, {
     now: () => ahora,
     db: { raw: async (sql, vals) => {
@@ -878,6 +879,13 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null, antier
         envios.set(vals[0], { fecha: vals[0], para: null, resend_id: null });
         return [{ fecha: vals[0] }];
       }
+      // Retomar un candado vencido (fila sin resend_id de un intento que murió). `vencido: true` lo simula.
+      if (sql.includes('update veo_agente_envios')) {
+        const row = envios.get(vals[0]);
+        if (row && row.resend_id == null && row.vencido) { row.vencido = false; return [{ fecha: vals[0] }]; }
+        return [];
+      }
+      if (sql.includes('select resend_id from veo_agente_envios')) { const row = envios.get(vals[0]); return row ? [row] : []; }
       if (sql.includes('insert into veo_agente_envios') && sql.includes('do update')) {
         envios.set(vals[0], { fecha: vals[0], para: vals[1], resend_id: vals[2] });
         return [];
@@ -905,10 +913,16 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null, antier
     } },
     hik: { configured: () => true, cameraList: () => [{ id: 'lincoln-oriente', site: 'Av. Lincoln', view: 'Oriente', navori: 'LIN_ORI' }, { id: 'rc-oriente', site: 'Av. Ruiz Cortines', view: 'Oriente', navori: 'RC_ORI' }],
       getCameraStream: async id => ({ source: camaraCaida && id === 'rc-oriente' ? 'error' : 'live' }) },
-    fetch: async (url, init) => { enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) }; },
+    // Imita a Resend: una Idempotency-Key repetida no vuelve a mandar el correo (409 invalid_idempotent_request).
+    fetch: async (url, init) => {
+      const k = init.headers['Idempotency-Key'];
+      if (k && llaves.has(k)) return { ok: false, status: 409, json: async () => ({ name: 'invalid_idempotent_request', message: 'ya usada' }) };
+      if (k) llaves.add(k);
+      enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) };
+    },
     reportePdf: async () => { pdfCalls.n++; return Buffer.from('%PDF-FAKE'); },
   });
-  return { ag, enviados, consultas, envios, pdfCalls, restaurar: () => Object.assign(ag._src, prev) };
+  return { ag, enviados, consultas, envios, llaves, pdfCalls, restaurar: () => Object.assign(ag._src, prev) };
 }
 
 test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendientes del CRM', async () => {
@@ -1075,6 +1089,88 @@ test('agente: si el envío falla, el candado se libera para que el otro disparad
     assert.ok(!r.enviado.omitido);
     assert.equal(enviados.length, 1, 'el reintento sí manda el correo');
   } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+
+const ENV_AGENTE = ['RESEND_API_KEY', 'VEO_AGENTE_PARA'];
+const restaurarEnv = (prev, ks) => { for (const k of ks) if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; };
+const DEST = (email, extra = {}) => ({ email, nombre: '', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true, adj_reporte: false, ...extra });
+
+test('agente: antes de las 7:55 en Monterrey el envío diario no corre (estado «temprano»), ni toma el candado', async () => {
+  const { ag, enviados, envios, restaurar } = agenteFalso();
+  ag._src.now = () => new Date('2026-12-09T13:50:00Z'); // 7:50 Monterrey
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  try {
+    const r = await ag.diario();
+    assert.equal(r.estado, 'temprano');
+    assert.equal(enviados.length, 0, 'no se manda nada');
+    assert.equal(envios.size, 0, 'el candado queda libre');
+    ag._src.now = () => new Date('2026-12-09T13:56:00Z'); // 7:56: dentro de la tolerancia
+    assert.equal((await ag.diario()).estado, 'enviado');
+    assert.equal(enviados.length, 1);
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: el estado distingue «ya_enviado» de «en_curso», y un candado vencido se retoma', async () => {
+  const { ag, enviados, envios, restaurar } = agenteFalso();
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  try {
+    // Otro intento tomó el candado hace un momento y sigue mandando.
+    envios.set('2026-12-09', { fecha: '2026-12-09', para: null, resend_id: null });
+    assert.equal((await ag.diario()).estado, 'en_curso');
+    assert.equal(enviados.length, 0, 'no duplica mientras otro envía');
+    // Ese intento murió (Vercel lo cortó): el candado vence y el siguiente intento lo retoma.
+    envios.get('2026-12-09').vencido = true;
+    const r = await ag.diario();
+    assert.equal(r.estado, 'enviado');
+    assert.equal(enviados.length, 1);
+    assert.equal(envios.get('2026-12-09').resend_id, 'correo-1', 'queda registrado como enviado');
+    assert.equal((await ag.diario()).estado, 'ya_enviado');
+    assert.equal(enviados.length, 1);
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: llave de Resend por día y destinatario; un reintento no duplica y «enviar ahora» no la usa', async () => {
+  const appDest = [DEST('dg@veo.mx'), DEST('Ops@Veo.mx')];
+  const { ag, enviados, envios, restaurar } = agenteFalso({ appDest });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    await ag.diario();
+    assert.deepEqual(enviados.map(e => e.init.headers['Idempotency-Key']), ['veo-agente/2026-12-09/dg@veo.mx', 'veo-agente/2026-12-09/ops@veo.mx']);
+    // Un intento que murió después de mandar: el candado se retoma, pero Resend no repite a nadie.
+    envios.set('2026-12-09', { fecha: '2026-12-09', para: null, resend_id: null, vencido: true });
+    const r = await ag.diario();
+    assert.equal(r.estado, 'enviado', 'cuenta como enviado');
+    assert.equal(enviados.length, 2, 'nadie recibe el correo dos veces');
+    // «Enviar ahora» (manual) siempre manda, sin llave.
+    await ag.diario({ forzar: true });
+    assert.equal(enviados.length, 4);
+    assert.ok(enviados.slice(2).every(e => !e.init.headers['Idempotency-Key']), 'el envío manual no lleva llave');
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: si un destinatario falla, los demás sí lo reciben y el reintento sólo le llega al que faltó', async () => {
+  const appDest = [DEST('a@veo.mx'), DEST('b@veo.mx'), DEST('c@veo.mx')];
+  const falso = agenteFalso({ appDest });
+  const { ag, enviados, envios, restaurar } = falso;
+  const fetchBase = ag._src.fetch;
+  let bFalla = true;
+  ag._src.fetch = async (url, init) => {
+    if (bFalla && JSON.parse(init.body).to[0] === 'b@veo.mx') { bFalla = false; return { ok: false, status: 500, json: async () => ({ message: 'error temporal' }) }; }
+    return fetchBase(url, init);
+  };
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    await assert.rejects(() => ag.diario(), /fallaron 1 de 3: b@veo\.mx/);
+    assert.deepEqual(enviados.map(e => e.body.to[0]), ['a@veo.mx', 'c@veo.mx'], 'a y c sí lo recibieron');
+    assert.equal(envios.size, 0, 'el candado se libera para reintentar');
+    const r = await ag.diario();
+    assert.equal(r.estado, 'enviado');
+    assert.deepEqual(enviados.map(e => e.body.to[0]), ['a@veo.mx', 'c@veo.mx', 'b@veo.mx'], 'el reintento sólo le llega a b');
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
 });
 
 test('agente: con destinatarios dados de alta en la app, manda un correo personalizado por persona', async () => {
