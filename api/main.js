@@ -214,10 +214,15 @@ async function ensureAgenteTabla(){
    ver_crm boolean not null default true,
    ver_predios boolean not null default true,
    adj_reporte boolean not null default false,
+   aviso_admin boolean not null default false,
    created_at timestamptz not null default now(),
    updated_at timestamptz not null default now())`);
  // Columna añadida después (tablas creadas antes no la tienen): adjuntar el reporte ejecutivo en PDF.
  await pgrest.raw(`alter table veo_agente_destinatarios add column if not exists adj_reporte boolean not null default false`);
+ // Administradores del agente: reciben el aviso cuando el correo diario se retiene por datos incompletos.
+ // Registro: db/migraciones/20261213_agente_aviso_admin.sql. Semilla única: el administrador de VEO (Oscar), si está dado de alta.
+ await pgrest.raw(`alter table veo_agente_destinatarios add column if not exists aviso_admin boolean not null default false`);
+ await pgrest.raw(`update veo_agente_destinatarios set aviso_admin = true where lower(email) = 'oscar_eguia@vantamedia.mx' and not exists (select 1 from veo_agente_destinatarios where aviso_admin)`);
  if(!existia){
   // Semilla única (al crear la tabla): migra los correos de VEO_AGENTE_PARA (lista anterior) con todas las secciones activas.
   const seed=String(process.env.VEO_AGENTE_PARA||'').split(/[,;\s]+/).map(s=>s.trim().toLowerCase()).filter(s=>EMAIL_RX.test(s));
@@ -371,7 +376,7 @@ async function handle(req,res){
   if(parts[2]==='enviar-ahora'&&method==='POST'){const envio=await agente.diario({forzar:true});await audit(me,null,'agente',`Envío manual del resumen del agente (${envio.enviado?.para??0} destinatario(s))`);return envio;}
   if(parts.length===2&&method==='POST'){
    const email=String(b.email||'').trim().toLowerCase();ensure(EMAIL_RX.test(email)&&email.length<=200,'Correo electrónico no válido.');
-   const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;row.adj_reporte=b.adj_reporte===true;
+   const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;row.adj_reporte=b.adj_reporte===true;row.aviso_admin=b.aviso_admin===true;
    const created=await add('veo_agente_destinatarios',row);await audit(me,null,'agente',`Alta de destinatario del agente: ${email}`);return {ok:true,id:created.id};
   }
   if(parts[2]&&/^\d+$/.test(parts[2])&&method==='PATCH'){
@@ -382,7 +387,13 @@ async function handle(req,res){
    if(b.activo!==undefined)upd.activo=!!b.activo;
    for(const c of AGENTE_SECCIONES)if(b[c]!==undefined)upd[c]=!!b[c];
    if(b.adj_reporte!==undefined)upd.adj_reporte=!!b.adj_reporte;
+   if(b.aviso_admin!==undefined)upd.aviso_admin=!!b.aviso_admin;
    await patch('veo_agente_destinatarios',target.id,upd);await audit(me,null,'agente',`Actualizó destinatario del agente: ${upd.email||target.email}`);return {ok:true};
+  }
+  // «Prueba»: manda el correo de hoy SÓLO a ese destinatario (con sus secciones). No toca el candado del día ni a los demás.
+  if(parts[2]&&/^\d+$/.test(parts[2])&&parts[3]==='prueba'&&method==='POST'){
+   const target=await one('veo_agente_destinatarios',{id:`eq.${+parts[2]}`});ensure(target,'Destinatario inexistente.',404);
+   const envio=await agente.diario({solo:target.email});await audit(me,null,'agente',`Correo de prueba del agente a ${target.email}`);return envio;
   }
   if(parts[2]&&/^\d+$/.test(parts[2])&&method==='DELETE'){
    const target=await one('veo_agente_destinatarios',{id:`eq.${+parts[2]}`});ensure(target,'Destinatario inexistente.',404);

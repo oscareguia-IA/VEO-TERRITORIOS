@@ -1762,3 +1762,43 @@ img.rs-missing{visibility:hidden}
 .agente-activo{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:800;color:#9fd0b6;white-space:nowrap;padding-bottom:11px}
 .agente-activo input{accent-color:#52dba8;width:18px;height:18px;flex:none;margin:0}
 @media (max-width:720px){.agente-card-head{grid-template-columns:1fr}.agente-activo{padding-bottom:0}}
+
+/* ── Agente: tarjetas de destinatario (rediseño 2026-12-13) ── */
+.ag-card{padding:16px 18px}
+.ag-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.ag-avatar{width:42px;height:42px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:800;font-size:17px;color:#fff;background:linear-gradient(135deg,#fb4281,#8e76fb)}
+.ag-ident{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ag-nombre,.ag-email{background:transparent;border:1px solid transparent;border-radius:8px;color:#eaf2fb;padding:3px 8px;margin-left:-8px;width:100%;font:inherit;outline:none;transition:border .12s,background .12s}
+.ag-nombre{font-size:16px;font-weight:800}
+.ag-email{font-size:13px;color:#9fb7cf}
+.ag-nombre:hover,.ag-email:hover{border-color:#2c486a}
+.ag-nombre:focus,.ag-email:focus{border-color:#47cfe1;background:#0c2239}
+.ag-badge{font-size:11px;font-weight:800;color:#ffd27a;background:#3a2f12;border:1px solid #6b5523;border-radius:999px;padding:5px 10px;white-space:nowrap}
+.ag-switch{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;font-weight:800;color:#9fd0b6;white-space:nowrap}
+.ag-switch input{position:absolute;opacity:0;pointer-events:none}
+.ag-track{width:38px;height:22px;border-radius:999px;background:#2c486a;position:relative;transition:background .15s;flex:none}
+.ag-track::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.ag-switch input:checked+.ag-track{background:#2bb886}
+.ag-switch input:checked+.ag-track::after{transform:translateX(16px)}
+.ag-switch input:not(:checked)~.ag-switch-txt{color:#8aa0b6}
+.ag-switch .ag-off,.ag-switch input:not(:checked)~.ag-switch-txt .ag-on{display:none}
+.ag-switch input:not(:checked)~.ag-switch-txt .ag-off{display:inline}
+.ag-switch input:focus-visible+.ag-track{outline:2px solid #47cfe1;outline-offset:2px}
+.ag-label{font-size:10.5px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:#7f9ab5;margin:14px 0 7px}
+.ag-chips{display:flex;flex-wrap:wrap;gap:8px}
+.ag-chip{cursor:pointer;position:relative}
+.ag-chip input{position:absolute;opacity:0;pointer-events:none}
+.ag-chip span{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;border:1px solid #2c486a;background:#122a49;color:#8aa0b6;font-size:12px;font-weight:700;transition:all .12s;user-select:none}
+.ag-chip span::before{content:"+";font-weight:800;opacity:.7}
+.ag-chip:hover span{border-color:#47cfe1}
+.ag-chip input:checked+span{background:#fb4281;border-color:#fb4281;color:#fff}
+.ag-chip input:checked+span::before{content:"✓";opacity:1}
+.ag-chip-cyan input:checked+span{background:#20b7c9;border-color:#20b7c9}
+.ag-chip-gold input:checked+span{background:#d9a23a;border-color:#d9a23a;color:#1d1606}
+.ag-chip input:focus-visible+span{outline:2px solid #47cfe1;outline-offset:2px}
+.ag-help{margin:8px 0 0;font-size:11.5px;line-height:1.5;color:#7f9ab5}
+.ag-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid #20395a}
+.ag-spacer{flex:1}
+.ag-del{background:none;border:0;color:#e06b8f;font-size:12px;font-weight:700;cursor:pointer;padding:6px 4px}
+.ag-del:hover{text-decoration:underline}
+@media (max-width:560px){.ag-actions .btn{flex:1 1 100%}.ag-spacer{display:none}}

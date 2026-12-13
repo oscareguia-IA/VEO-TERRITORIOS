@@ -27,6 +27,7 @@ Ver `.env.example`:
 | `RESEND_API_KEY` | Agente de monitoreo: clave de Resend para mandar el correo |
 | `VEO_AGENTE_DE` | Agente de monitoreo (opcional): remitente con dominio validado en Resend, p. ej. `VEO Territorios <alertas@tudominio.mx>`. Sin ella sale de `onboarding@resend.dev` (remitente de pruebas) |
 | `VEO_AGENTE_PARA` | Agente de monitoreo (respaldo): destinatarios separados por coma; sólo se usa si falla la lista administrada desde la app |
+| `VEO_AGENTE_ESPERA_HOY_MIN` | Agente de monitoreo (opcional, 15 por omisión): minutos después de las 8:00 que el agente vuelve a revisar una lectura incompleta antes de retener el correo y avisar al administrador |
 | `VEO_AGENTE_PUNTOS` | Agente de monitoreo (opcional): `0` quita del envío diario el resumen nuevo de «Puntos de atención» (por omisión va incluido) |
 
 ### Agente de monitoreo (resumen diario por correo)
@@ -36,7 +37,7 @@ Ver `.env.example`:
 **Hora de envío: lo más cerca posible de las 8:00:00 de Monterrey.** Dos disparadores llaman `GET /api/agente/diario`:
 
 - **GitHub Actions** (`.github/workflows/agente-diario.yml`), el principal. GitHub arranca las tareas programadas con retraso (la de las 8:00 llegó a arrancar a las 9:34), así que hay cuatro corridas programadas (5:17, 6:41, 7:23 y 8:09 de Monterrey). Cada una espera hasta las 8:00:00 en punto, llama, e **insiste cada 45 s** hasta que el agente responda que el correo del día ya salió. Si a las 11:00 no lo logra, la corrida falla y GitHub avisa por correo al dueño del repositorio.
-- **Cron de Vercel** (`vercel.json`, 14:00 UTC), de respaldo.
+- **Cron de Vercel** (`vercel.json`, 14:20 UTC = 8:20), respaldo tardío: corre después del margen de espera de la lectura de hoy; si GitHub ya envió, no hace nada.
 
 Que varios disparadores lleguen a la vez no duplica correos:
 
@@ -44,14 +45,32 @@ Que varios disparadores lleguen a la vez no duplica correos:
 - **Llave de Resend por día y destinatario** (`Idempotency-Key: veo-agente/AAAA-MM-DD/correo`). Aunque se reintente, nadie recibe el correo dos veces. Si un destinatario falla, los demás lo reciben igual y el reintento sólo le llega a quien faltó.
 - **Horario.** Antes de las 7:55 el envío diario no corre (`estado: "temprano"`).
 
-Respuesta de `/api/agente/diario`: `estado` = `enviado` | `ya_enviado` (terminado) · `en_curso` | `temprano` (reintentar) · HTTP ≠ 200 si falló (reintentar).
+**Lectura de hoy: el agente revisa más de una vez.** A las 8:00 Navori puede no haber subido todavía las reproducciones del día (el 13 de diciembre el correo informó «0 de 48 vendidos» y «4 pantallas con incidencia» cuando la pauta sí tenía clientes). Ahora:
+
+- Si la primera lectura de hoy viene vacía, la vuelve a leer a los 5 s (sin caché).
+- Si sigue vacía, no envía: responde `estado: "esperando_datos"` y el disparador vuelve a revisar cada 45 s, hasta 15 min después de las 8:00 (`VEO_AGENTE_ESPERA_HOY_MIN`).
+**El correo a todos sólo sale si el agente confirma que leyó bien.** Antes de enviar revisa su propia lectura:
+
+| Revisión | Qué exige |
+|---|---|
+| Cierre de ayer | Corte de las 23:59 con datos de todas las pantallas y cifras posibles (≤ 24 h por día) |
+| Lectura de hoy | Navori ya reporta reproducciones de hoy en todas las pantallas |
+| Sincronización de Navori | Terminó bien en las últimas 30 h |
+| CRM | Predios, movimientos y solicitudes leídos sin error |
+
+- Si alguna falla antes de las 8:15, no envía y vuelve a revisar (`esperando_datos`).
+- Si a las 8:15 sigue fallando, **retiene el correo**: no le llega a nadie. Sólo los **administradores del agente** (casilla 🛡️ en su tarjeta de destinatario) reciben un aviso con lo que falló y lo que leyó. El administrador revisa en la app y, si todo cuadra, lo envía con **Enviar ahora a todos**.
+- «Enviar ahora» no revisa ni espera: es decisión del administrador. La **✉ Prueba** siempre sale y trae arriba la revisión de la lectura (✔/✖) para ver qué leyó el agente.
+
+Respuesta de `/api/agente/diario`: `estado` = `enviado` | `ya_enviado` (terminado; también el día que se retuvo) · `retenido` (se avisó al administrador) · `en_curso` | `temprano` | `esperando_datos` (reintentar) · HTTP ≠ 200 si falló (reintentar).
 
 **Destinatarios:** la lista que Administración y DG gestionan en la app (tabla `veo_agente_destinatarios`). Cada persona recibe un correo con sus secciones y, si lo activó, el reporte ejecutivo en PDF adjunto. Sólo si esa lista falla se usa `VEO_AGENTE_PARA`.
 
 **Otras formas de dispararlo:**
 
 - **Vista previa sin mandar correo:** `/api/agente/vista-previa` (o `?fecha=AAAA-MM-DD`), con sesión de Administración o DG.
-- **«Enviar ahora»** desde el panel de destinatarios: manda de inmediato, sin horario ni candado.
+- **«Enviar ahora»** desde el panel de destinatarios: manda de inmediato a todos, sin horario ni candado.
+- **«✉ Prueba»** en cada destinatario (Administración y DG): manda el correo de hoy sólo a esa persona, con sus secciones. No toca el candado: el envío de las 8:00 no cambia.
 - **Prueba a un solo correo:** `/api/agente/diario?solo=correo@…` (más `&adjunto=1` para el PDF), con el token del disparador.
 
 Ojo con Navori: la sincronización vuelve a bajar cada día la noche siguiente y le suma las reproducciones del día nuevo, así que en la base los días ya cerrados quedan al doble (más de 24 h por pantalla). A las 8:00 el día de ayer todavía tiene su lectura buena de las 23:00; el agente marca como «no confiable» cualquier día con más de 24 h. Para que el correo muestre exactamente lo que había a las 23:59, pg_cron guarda cada noche un corte en `veo_navori_cierre` (`db/migraciones/20261208_corte_navori.sql`); el agente lee ese corte y, si no existe, usa la lectura actual y lo avisa.

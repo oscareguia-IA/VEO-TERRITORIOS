@@ -856,7 +856,16 @@ test('reporte: cada foto trae liga directa firmada (sin redirección) para la pr
 });
 
 // ── Agente de monitoreo (resumen diario por correo) ─────────────
-function agenteFalso({ camaraCaida = false, corte = null, appDest = null, antier = null, actividad = null, prediosExtra = [] } = {}) {
+// Por omisión la lectura está completa (corte de las 23:59 y pauta de hoy en las dos pantallas), así que el envío
+// diario sale. `corte: false` simula que no hay corte; `hoy: null` que Navori no responde la pauta de hoy.
+const CORTE_OK = [
+  { pantalla: 'LIN_ORI', horas: 17, sincronizado: '2026-12-09T05:00:00Z', capturado_at: '2026-12-09T05:59:00Z', clientes: [{ tipo: 'venta', cliente: 'BEBIDAS MUNDIALES', spots: 500, slots: 500 }, { tipo: 'filler', cliente: 'INFO7', spots: 3000, slots: 7000 }] },
+  { pantalla: 'RC_ORI', horas: 3, sincronizado: '2026-12-09T05:00:00Z', capturado_at: '2026-12-09T05:59:01Z', clientes: [{ tipo: 'filler', cliente: 'VEO', spots: 900, slots: 1000 }] },
+];
+const HOY_OK = { periodo: { actualizado: '2026-12-09T13:58:00Z' }, pantallas: {
+  LIN_ORI: { venta: [{ cliente: 'BEBIDAS MUNDIALES', spots: 20, slots: 20 }], filler: [{ cliente: 'INFO7', spots: 90, slots: 200 }] },
+  RC_ORI: { venta: [], filler: [{ cliente: 'VEO', spots: 30, slots: 30 }] } } };
+function agenteFalso({ camaraCaida = false, corte = CORTE_OK, hoy = HOY_OK, appDest = null, antier = null, actividad = null, prediosExtra = [] } = {}) {
   const ag = require('../lib/agente.js'), prev = { ...ag._src }, enviados = [];
   const ahora = new Date('2026-12-09T14:00:00Z');
   // LIN_ORI: sobrecupo (7,500 de 6,480 slots). RC_ORI: sólo 3 h reproducidas (posible pantalla apagada).
@@ -921,12 +930,14 @@ function agenteFalso({ camaraCaida = false, corte = null, appDest = null, antier
       enviados.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ id: 'correo-1' }) };
     },
     reportePdf: async () => { pdfCalls.n++; return Buffer.from('%PDF-FAKE'); },
+    dormir: async () => {},
+    navori: { pauta: async () => hoy },
   });
   return { ag, enviados, consultas, envios, llaves, pdfCalls, restaurar: () => Object.assign(ag._src, prev) };
 }
 
 test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendientes del CRM', async () => {
-  const { ag, consultas, restaurar } = agenteFalso({ camaraCaida: true });
+  const { ag, consultas, restaurar } = agenteFalso({ camaraCaida: true, corte: false });
   try {
     const r = await ag.reporte();
     assert.deepEqual(consultas, [['2026-12-08'], ['2026-12-08']], 'Navori se consulta del día de ayer');
@@ -1173,6 +1184,112 @@ test('agente: si un destinatario falla, los demás sí lo reciben y el reintento
   } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
 });
 
+const VACIO = { periodo: { actualizado: null }, pantallas: {} };
+
+test('agente: si a las 8:00 Navori aún no tiene datos de hoy, relee y espera; no le manda nada a nadie', async () => {
+  const { ag, enviados, envios, restaurar } = agenteFalso();
+  let lecturas = 0;
+  ag._src.navori = { _reset: () => {}, pauta: async () => { lecturas++; return VACIO; } };
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  delete process.env.VEO_AGENTE_ESPERA_HOY_MIN;
+  try {
+    const r = await ag.diario();
+    assert.equal(r.estado, 'esperando_datos');
+    assert.equal(lecturas, 2, 'leyó Navori dos veces antes de darla por vacía');
+    assert.ok(r.revision.some(c => c.nombre === 'Lectura de hoy' && !c.ok), 'la revisión dice qué falta');
+    assert.equal(enviados.length, 0, 'no manda un correo con «0 vendidos»');
+    assert.equal(envios.size, 0, 'el candado queda libre para la siguiente revisión');
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: si pasado el margen la lectura sigue incompleta, retiene el correo y sólo avisa al administrador', async () => {
+  const appDest = [DEST('oscar_eguia@vantamedia.mx', { aviso_admin: true }), DEST('dg@veo.mx'), DEST('ops@veo.mx')];
+  const { ag, enviados, envios, restaurar } = agenteFalso({ appDest, hoy: VACIO });
+  const dbBase = ag._src.db.raw;
+  ag._src.db = { raw: async (sql, vals) => sql.includes('aviso_admin = true') ? appDest.filter(d => d.aviso_admin) : dbBase(sql, vals) };
+  ag._src.now = () => new Date('2026-12-09T14:16:00Z'); // 8:16
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    const r = await ag.diario();
+    assert.equal(r.estado, 'retenido');
+    assert.equal(enviados.length, 1, 'un solo correo');
+    const e = enviados[0].body;
+    assert.deepEqual(e.to, ['oscar_eguia@vantamedia.mx'], 'sólo al administrador');
+    assert.match(e.subject, /Correo del agente retenido/);
+    assert.match(e.html, /no le mandé el resumen a nadie/);
+    assert.match(e.html, /Enviar ahora a todos/);
+    assert.match(e.html, /Navori todavía no reporta reproducciones de hoy/);
+    assert.match(e.text, /CORREO RETENIDO/);
+    assert.match(envios.get('2026-12-09').resend_id, /^retenido:/);
+    // Los disparadores siguientes no envían nada más.
+    const otra = await ag.diario();
+    assert.equal(otra.estado, 'ya_enviado');
+    assert.match(otra.enviado.motivo, /retuvo/);
+    assert.equal(enviados.length, 1);
+    // El administrador revisa y decide enviarlo a todos: «Enviar ahora».
+    await ag.diario({ forzar: true });
+    assert.deepEqual(enviados.slice(1).map(x => x.body.to[0]).sort(), ['dg@veo.mx', 'ops@veo.mx', 'oscar_eguia@vantamedia.mx']);
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: retiene también si falta el corte de las 23:59 o una pantalla no tiene datos de hoy', async () => {
+  const ag = require('../lib/agente.js');
+  const { restaurar } = agenteFalso({ corte: false });
+  try {
+    let r = await ag.reporte();
+    const checks = nombre => r.__v.checks.find(c => c.nombre === nombre);
+    r.__v = ag._validar(r);
+    assert.equal(r.__v.ok, false);
+    assert.match(checks('Cierre de ayer').detalle, /no hay corte de las 23:59/i);
+    ag._src.navori = { pauta: async () => ({ periodo: {}, pantallas: { LIN_ORI: HOY_OK.pantallas.LIN_ORI } }) };
+    r = await ag.reporte(); r.__v = ag._validar(r);
+    assert.match(checks('Lectura de hoy').detalle, /Sin datos de hoy en RC_ORI/);
+  } finally { restaurar(); }
+  const ok = agenteFalso();
+  try { const r = await ok.ag.reporte(); assert.equal(ok.ag._validar(r).ok, true, 'con todo completo la lectura es válida'); } finally { ok.restaurar(); }
+});
+
+test('agente: si los datos llegan durante la espera, sale a todos; «enviar ahora» no espera; la prueba muestra la revisión', async () => {
+  const { ag, enviados, restaurar } = agenteFalso({ hoy: VACIO });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  try {
+    const s = await ag.diario({ solo: 'dg@veo.mx' });
+    assert.equal(s.estado, 'enviado', 'la prueba siempre sale');
+    assert.match(enviados.at(-1).body.html, /Revisión de la lectura: hay datos incompletos/);
+    assert.equal((await ag.diario()).estado, 'esperando_datos');
+    ag._src.navori = { pauta: async () => HOY_OK }; ag._src.now = () => new Date('2026-12-09T14:05:00Z');
+    assert.equal((await ag.diario()).estado, 'enviado');
+    const h = enviados.at(-1).body.html;
+    assert.match(h, /Vendidos hoy/); assert.doesNotMatch(h, /Revisión de la lectura|retenido/i);
+    ag._src.navori = { pauta: async () => VACIO };
+    assert.equal((await ag.diario({ forzar: true })).estado, 'enviado', '«enviar ahora» no espera');
+    assert.match(enviados.at(-1).body.html, /Navori todavía no reporta reproducciones de hoy/);
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: «Prueba» desde la app manda sólo a ese destinatario (Admin/DG) y no toca el candado', async () => {
+  resetDb();
+  const appDest = [DEST('dg@veo.mx', { id: 1 }), DEST('ops@veo.mx', { id: 2 })];
+  const { enviados, envios, restaurar } = agenteFalso({ appDest });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    await addUser('ana', 'admin'); await addUser('beto', 'broker');
+    const a = await loginAs('ana'), b = await loginAs('beto');
+    db.veo_agente_destinatarios.push({ id: 2, email: 'ops@veo.mx', nombre: '', activo: true });
+    assert.equal((await call('POST', 'agente/destinatarios/2/prueba', { cookie: b.cookie, csrf: b.csrf, body: {} })).status, 403, 'un broker no puede');
+    const r = await call('POST', 'agente/destinatarios/2/prueba', { cookie: a.cookie, csrf: a.csrf, body: {} });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(enviados.length, 1);
+    assert.deepEqual(enviados[0].body.to, ['ops@veo.mx'], 'sólo a ese destinatario');
+    assert.equal(envios.size, 0, 'no toma el candado del día');
+    assert.equal((await call('POST', 'agente/destinatarios/99/prueba', { cookie: a.cookie, csrf: a.csrf, body: {} })).status, 404);
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
 test('agente: con destinatarios dados de alta en la app, manda un correo personalizado por persona', async () => {
   const appDest = [
     { email: 'dg@veo.mx', nombre: 'Dani', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true },
@@ -1307,7 +1424,7 @@ test('agente: Puntos de atención — clientes vs meta de 12, comparación diari
     { id: 3, code: 'VEO-02-00013', alias: 'Uros Market', phase: 'SEGUIMIENTO', cancelled: true, broker_id: 2, permiso_status: 'no_iniciado', ultimo_movimiento: '2026-11-01T00:00:00Z', docs: [] },
     { id: 4, code: 'VEO-14-00009', alias: 'Fundidora', phase: 'CIERRE', on_hold: true, broker_id: 2, permiso_status: 'autorizado', clausula_condicional: true, ultimo_movimiento: '2026-11-01T00:00:00Z', docs: ['contrato', 'memoria_calculo', 'factibilidad_electrica', 'programa_obra'] },
   ];
-  const { ag, enviados, restaurar } = agenteFalso({ antier, actividad, prediosExtra });
+  const { ag, enviados, restaurar } = agenteFalso({ antier, actividad, prediosExtra, corte: false });
   Object.assign(ag._src, { navori: { pauta: async () => ({ periodo: { actualizado: '2026-12-09T13:59:00Z' }, pantallas: {
     LIN_ORI: { venta: [{ cliente: 'BEBIDAS MUNDIALES', spots: 5, slots: 5 }, { cliente: 'Plaza Sendero', spots: 3, slots: 3 }], filler: [] },
     RC_ORI: { venta: [], filler: [{ cliente: 'VEO', spots: 9, slots: 9 }] } } }) } });

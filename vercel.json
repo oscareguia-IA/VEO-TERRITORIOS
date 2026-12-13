@@ -69,7 +69,7 @@
   "crons": [
     {
       "path": "/api/agente/diario",
-      "schedule": "0 14 * * *"
+      "schedule": "20 14 * * *"
     }
   ]
 }
