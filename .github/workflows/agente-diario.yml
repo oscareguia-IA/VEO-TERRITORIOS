@@ -1,20 +1,28 @@
-name: Agente VEO · resumen diario 8:00 Monterrey
+name: Agente VEO · revisión 6:00 y resumen diario 8:00 Monterrey
 
-# Objetivo: que el correo salga lo más cerca posible de las 8:00:00 (hora de Monterrey, UTC-6 todo el año).
+# Objetivo (hora de Monterrey, UTC-6 todo el año):
+#   · 6:00–7:50 REVISIÓN PREVIA: llama a /api/agente/revision cada minuto. Si a las 6:15 la lectura sigue incompleta,
+#     el agente avisa por correo a quienes tienen la casilla «Revisión previa» en la app, para corregir antes de las 8:00.
+#   · 8:00 RESUMEN DIARIO: el correo sale lo más cerca posible de las 8:00:00 (o se retiene si los datos siguen mal).
 #
-# GitHub arranca las tareas programadas con retraso (en diciembre de 2026 la de las 8:00 arrancó a las 9:34 y 9:43)
+# GitHub arranca las tareas programadas con retraso (en diciembre de 2026 la de las 5:17 arrancó entre 6:12 y 6:54)
 # y a veces se salta alguna. Por eso:
-#   1. Se programan varias corridas de madrugada, en minutos poco concurridos (no en punto).
-#   2. Cada corrida, si llega antes de las 8:00, espera hasta las 8:00:00 en punto y entonces llama al agente.
-#   3. Insiste: reintenta cada 45 s hasta que el agente responda que el correo del día ya salió
+#   1. Se programan varias corridas de madrugada, desde las 3:00, en minutos poco concurridos (no en punto).
+#   2. Cada corrida espera hasta las 6:00 y hace la revisión previa hasta que el agente diga que terminó.
+#   3. Luego espera hasta las 8:00:00 en punto e insiste cada 45 s hasta que el correo del día conste como enviado
 #      (estado «enviado» o «ya_enviado»), hasta las 11:00. Si no lo logra, la corrida falla y GitHub avisa por correo.
-# Varias corridas (y el cron de Vercel) pueden llamar a la vez: el candado del agente garantiza un solo correo por día
-# y la llave de Resend por destinatario evita duplicados aunque un intento se corte a medias.
-# Corrida manual (Run workflow): si es antes de las 8:00 espera; si ya pasó, manda el del día sólo si aún no salió.
+# Varias corridas (y los crons de Vercel) pueden llamar a la vez: el agente lleva registro por día y usa llaves de
+# Resend por destinatario, así que nadie recibe un aviso ni un resumen duplicado.
+# Corrida manual (Run workflow): hace lo que corresponda a la hora en que se lance.
+# El repositorio es público: las corridas no consumen minutos de GitHub Actions.
 
 on:
   schedule:
-    - cron: '17 11 * * *'  # 5:17 Monterrey
+    - cron: '7 9 * * *'    # 3:07 Monterrey
+    - cron: '43 9 * * *'   # 3:43
+    - cron: '19 10 * * *'  # 4:19
+    - cron: '53 10 * * *'  # 4:53
+    - cron: '17 11 * * *'  # 5:17
     - cron: '41 12 * * *'  # 6:41
     - cron: '23 13 * * *'  # 7:23
     - cron: '9 14 * * *'   # 8:09 (respaldo por si GitHub se saltó las anteriores)
@@ -28,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Esperar a las 8:00 e insistir hasta que el correo salga
+      - name: Revisión previa desde las 6:00 y envío a las 8:00
         env:
           AGENTE_TRIGGER_TOKEN: ${{ secrets.AGENTE_TRIGGER_TOKEN }}
           TZ: America/Monterrey
@@ -38,10 +46,40 @@ jobs:
             echo "::error::Falta el secreto AGENTE_TRIGGER_TOKEN."
             exit 1
           fi
+          llamar() {  # $1 = revision | diario → deja code y estado
+            code=$(curl -sS --max-time 90 -o /tmp/resp.json -w '%{http_code}' \
+              -H "Authorization: Bearer $AGENTE_TRIGGER_TOKEN" \
+              "https://veocrm.vercel.app/api/agente/$1" || true)
+            estado=$(jq -r '.estado // empty' /tmp/resp.json 2>/dev/null || true)
+            echo "$(date '+%T') $1 · HTTP ${code:-000} · estado: ${estado:-?}"
+            cat /tmp/resp.json 2>/dev/null; echo
+            rm -f /tmp/resp.json
+          }
+          inicio_rev=$(date -d 'today 06:00:00' +%s)
+          fin_rev=$(date -d 'today 07:50:00' +%s)
           objetivo=$(date -d 'today 08:00:00' +%s)
           limite=$(date -d 'today 11:00:00' +%s)
           ahora=$(date +%s)
           echo "Arranque: $(date '+%F %T %Z') · evento: $GITHUB_EVENT_NAME"
+
+          # 1) Revisión previa (6:00–7:50)
+          if [ "$ahora" -lt "$fin_rev" ]; then
+            if [ "$ahora" -lt "$inicio_rev" ]; then
+              echo "Esperando $((inicio_rev - ahora)) s, hasta las 06:00:00…"
+              sleep $((inicio_rev - ahora))
+            fi
+            while [ "$(date +%s)" -lt "$fin_rev" ]; do
+              llamar revision
+              if [ "$code" = "200" ] && echo "$estado" | grep -qxE 'ok|ya_revisado|avisado|ya_avisado|sin_destinatarios|fuera_de_horario'; then
+                echo "Revisión previa terminada: $estado"
+                break
+              fi
+              sleep 60
+            done
+          fi
+
+          # 2) Resumen diario (8:00)
+          ahora=$(date +%s)
           if [ "$ahora" -ge "$limite" ]; then
             if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
               echo "Ya pasaron las 11:00 en Monterrey; esta corrida programada no hace nada."
@@ -56,12 +94,8 @@ jobs:
           intento=0
           while :; do
             intento=$((intento + 1))
-            code=$(curl -sS --max-time 90 -o /tmp/resp.json -w '%{http_code}' \
-              -H "Authorization: Bearer $AGENTE_TRIGGER_TOKEN" \
-              "https://veocrm.vercel.app/api/agente/diario" || true)
-            estado=$(jq -r '.estado // empty' /tmp/resp.json 2>/dev/null || true)
-            echo "$(date '+%T') intento $intento · HTTP ${code:-000} · estado: ${estado:-?}"
-            cat /tmp/resp.json 2>/dev/null; echo
+            echo "intento $intento"
+            llamar diario
             if [ "$code" = "200" ] && { [ "$estado" = "enviado" ] || [ "$estado" = "ya_enviado" ]; }; then
               echo "Listo: el correo del día ya salió."
               exit 0
@@ -70,6 +104,5 @@ jobs:
               echo "::error::El correo del día todavía no consta como enviado (último HTTP ${code:-000}, estado ${estado:-?})."
               exit 1
             fi
-            rm -f /tmp/resp.json
             sleep 45
           done
