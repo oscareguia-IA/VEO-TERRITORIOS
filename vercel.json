@@ -70,6 +70,10 @@
     {
       "path": "/api/agente/diario",
       "schedule": "20 14 * * *"
+    },
+    {
+      "path": "/api/agente/revision",
+      "schedule": "15 12 * * *"
     }
   ]
 }

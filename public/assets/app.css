@@ -1795,6 +1795,8 @@ img.rs-missing{visibility:hidden}
 .ag-chip input:checked+span::before{content:"✓";opacity:1}
 .ag-chip-cyan input:checked+span{background:#20b7c9;border-color:#20b7c9}
 .ag-chip-gold input:checked+span{background:#d9a23a;border-color:#d9a23a;color:#1d1606}
+.ag-chip-orange input:checked+span{background:#ff7a00;border-color:#ff7a00;color:#fff}
+.ag-badge-orange{color:#ffb36b;background:#3a2210;border-color:#7a4515;margin-right:6px}
 .ag-chip input:focus-visible+span{outline:2px solid #47cfe1;outline-offset:2px}
 .ag-help{margin:8px 0 0;font-size:11.5px;line-height:1.5;color:#7f9ab5}
 .ag-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid #20395a}

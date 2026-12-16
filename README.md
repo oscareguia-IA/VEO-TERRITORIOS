@@ -32,11 +32,11 @@ Ver `.env.example`:
 
 ### Agente de monitoreo (resumen diario por correo)
 
-`lib/agente.js`. Cada mañana revisa pantallas (Navori, día anterior, y pauta de hoy), cámaras (Hik-Connect), CRM y expedientes, y manda el resumen por correo con Resend. De la base sólo escribe su candado del día (`veo_agente_envios`).
+`lib/agente.js`. Cada mañana revisa pantallas (Navori, día anterior, y pauta de hoy), cámaras (Hik-Connect), CRM y expedientes, y manda el resumen por correo con Resend. De la base sólo escribe su candado del día (`veo_agente_envios`) y el registro de la revisión previa (`veo_agente_revisiones`).
 
 **Hora de envío: lo más cerca posible de las 8:00:00 de Monterrey.** Dos disparadores llaman `GET /api/agente/diario`:
 
-- **GitHub Actions** (`.github/workflows/agente-diario.yml`), el principal. GitHub arranca las tareas programadas con retraso (la de las 8:00 llegó a arrancar a las 9:34), así que hay cuatro corridas programadas (5:17, 6:41, 7:23 y 8:09 de Monterrey). Cada una espera hasta las 8:00:00 en punto, llama, e **insiste cada 45 s** hasta que el agente responda que el correo del día ya salió. Si a las 11:00 no lo logra, la corrida falla y GitHub avisa por correo al dueño del repositorio.
+- **GitHub Actions** (`.github/workflows/agente-diario.yml`), el principal. GitHub arranca las tareas programadas con retraso (la de las 5:17 arranca entre 6:12 y 6:54), así que hay corridas programadas desde las 3:07 de Monterrey (3:07, 3:43, 4:19, 4:53, 5:17, 6:41, 7:23 y 8:09). Cada una hace la **revisión previa** de 6:00 a 7:50 (ver abajo), luego espera hasta las 8:00:00 en punto, llama, e **insiste cada 45 s** hasta que el agente responda que el correo del día ya salió. Si a las 11:00 no lo logra, la corrida falla y GitHub avisa por correo al dueño del repositorio.
 - **Cron de Vercel** (`vercel.json`, 14:20 UTC = 8:20), respaldo tardío: corre después del margen de espera de la lectura de hoy; si GitHub ya envió, no hace nada.
 
 Que varios disparadores lleguen a la vez no duplica correos:
@@ -44,6 +44,15 @@ Que varios disparadores lleguen a la vez no duplica correos:
 - **Candado diario** (`veo_agente_envios`, una fila por día). El primero que lo toma envía; los demás reciben `estado: "en_curso"` o `"ya_enviado"`. Si un intento muere a medias (Vercel corta a los 60 s), el candado vence a los 3 min y el siguiente intento lo retoma.
 - **Llave de Resend por día y destinatario** (`Idempotency-Key: veo-agente/AAAA-MM-DD/correo`). Aunque se reintente, nadie recibe el correo dos veces. Si un destinatario falla, los demás lo reciben igual y el reintento sólo le llega a quien faltó.
 - **Horario.** Antes de las 7:55 el envío diario no corre (`estado: "temprano"`).
+
+**Revisión previa (6:00–6:15): aviso temprano para reaccionar antes de las 8:00.** `GET /api/agente/revision` (mismos tokens). Desde las 6:00 el disparador de GitHub llama cada minuto (y el cron de Vercel a las 12:15 UTC = 6:15, de respaldo). El agente hace la misma revisión de la tabla de abajo:
+
+- Lectura completa → `ok` (ya no vuelve a revisar ese día; a las 8:00 el envío diario revisa otra vez).
+- Incompleta antes de las 6:15 → `observando` (vuelve a revisar al minuto).
+- Incompleta a las 6:15 (o en la primera revisión después) → manda **una sola vez** un aviso «🔎 Revisión previa: posible falla en la lectura de hoy» a quienes tienen la casilla **🔎 Revisión previa 6:15 a.m.** en su tarjeta (aunque estén pausados para el resumen; si nadie la tiene, a los administradores 🛡️) → `avisado`. No le llega nada a nadie más ni cambia el envío de las 8:00: si para entonces los datos cuadran, sale normal; si no, se retiene.
+- Desde las 7:55 no corre (`fuera_de_horario`): la revisión la hace el envío diario.
+
+Ojo: las cifras de hoy son reproducciones que Navori va subiendo durante el día. Si las pantallas encienden cerca de las 6:00, a las 6:15 la lectura de hoy puede venir incompleta aunque nada esté mal; si eso pasa seguido, conviene mover el aviso más tarde (`HORA_REVISION` / `MARGEN_REVISION_MIN` en `lib/agente.js`).
 
 **Lectura de hoy: el agente revisa más de una vez.** A las 8:00 Navori puede no haber subido todavía las reproducciones del día (el 13 de diciembre el correo informó «0 de 48 vendidos» y «4 pantallas con incidencia» cuando la pauta sí tenía clientes). Ahora:
 
@@ -64,7 +73,7 @@ Que varios disparadores lleguen a la vez no duplica correos:
 
 Respuesta de `/api/agente/diario`: `estado` = `enviado` | `ya_enviado` (terminado; también el día que se retuvo) · `retenido` (se avisó al administrador) · `en_curso` | `temprano` | `esperando_datos` (reintentar) · HTTP ≠ 200 si falló (reintentar).
 
-**Destinatarios:** la lista que Administración y DG gestionan en la app (tabla `veo_agente_destinatarios`). Cada persona recibe un correo con sus secciones y, si lo activó, el reporte ejecutivo en PDF adjunto. Sólo si esa lista falla se usa `VEO_AGENTE_PARA`.
+**Destinatarios:** la lista que Administración y DG gestionan en la app (tabla `veo_agente_destinatarios`). Cada persona recibe un correo con sus secciones y, si lo activó, el reporte ejecutivo en PDF adjunto. Extras por tarjeta: 🛡️ Administrador del agente (`aviso_admin`: aviso de correo retenido a las 8:15) y 🔎 Revisión previa (`revision_previa`: aviso de las 6:15). Sólo si esa lista falla se usa `VEO_AGENTE_PARA`.
 
 **Otras formas de dispararlo:**
 

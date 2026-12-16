@@ -215,6 +215,7 @@ async function ensureAgenteTabla(){
    ver_predios boolean not null default true,
    adj_reporte boolean not null default false,
    aviso_admin boolean not null default false,
+   revision_previa boolean not null default false,
    created_at timestamptz not null default now(),
    updated_at timestamptz not null default now())`);
  // Columna añadida después (tablas creadas antes no la tienen): adjuntar el reporte ejecutivo en PDF.
@@ -223,6 +224,10 @@ async function ensureAgenteTabla(){
  // Registro: db/migraciones/20261213_agente_aviso_admin.sql. Semilla única: el administrador de VEO (Oscar), si está dado de alta.
  await pgrest.raw(`alter table veo_agente_destinatarios add column if not exists aviso_admin boolean not null default false`);
  await pgrest.raw(`update veo_agente_destinatarios set aviso_admin = true where lower(email) = 'oscar_eguia@vantamedia.mx' and not exists (select 1 from veo_agente_destinatarios where aviso_admin)`);
+ // Revisión previa (6:00–6:15): quién recibe el aviso temprano si la lectura viene mal. Registro: db/migraciones/20261215_agente_revision_previa.sql
+ // Semilla única: el administrador de VEO (Oscar), si está dado de alta y nadie tiene la casilla todavía.
+ await pgrest.raw(`alter table veo_agente_destinatarios add column if not exists revision_previa boolean not null default false`);
+ await pgrest.raw(`update veo_agente_destinatarios set revision_previa = true where lower(email) = 'oscar_eguia@vantamedia.mx' and not exists (select 1 from veo_agente_destinatarios where revision_previa)`);
  if(!existia){
   // Semilla única (al crear la tabla): migra los correos de VEO_AGENTE_PARA (lista anterior) con todas las secciones activas.
   const seed=String(process.env.VEO_AGENTE_PARA||'').split(/[,;\s]+/).map(s=>s.trim().toLowerCase()).filter(s=>EMAIL_RX.test(s));
@@ -234,6 +239,13 @@ async function ensureAgenteTabla(){
    para int,
    resend_id text,
    enviado_at timestamptz not null default now())`);
+ // Registro de la revisión previa: una fila por día (estado observando / ok / avisado).
+ await pgrest.raw(`create table if not exists veo_agente_revisiones(
+   fecha date primary key,
+   estado text not null,
+   resend_id text,
+   primera_falla timestamptz,
+   actualizado_at timestamptz not null default now())`);
  agenteTablaLista=true;
 }
 // Columnas de "On Hold" y "Cancelado" en veo_predios (se agregan solas, idempotente).
@@ -274,10 +286,12 @@ async function handle(req,res){
  if(key==='health'&&method==='GET'){await list('veo_users',{select:'id',limit:1});return {ok:true,service:'veo-territorios',mode:'multiusuario',database:'connected'};}
  // Agente de monitoreo (resumen diario por correo): lo llaman GitHub Actions (principal; insiste desde las 8:00) y el cron de Vercel (respaldo)
  // con «Authorization: Bearer AGENTE_TRIGGER_TOKEN / CRON_SECRET». Sin sesión de usuario. Responde `estado` (ver lib/agente.js).
- if(key==='agente/diario'&&method==='GET'){const auth=Buffer.from(String(req.headers.authorization||''));
+ // agente/revision: revisión previa de 6:00 a 7:55; si a las 6:15 la lectura sigue incompleta avisa a quienes tienen «Revisión previa».
+ if((key==='agente/diario'||key==='agente/revision')&&method==='GET'){const auth=Buffer.from(String(req.headers.authorization||''));
   // Autoriza el cron de Vercel (CRON_SECRET) o el disparador externo de GitHub Actions (AGENTE_TRIGGER_TOKEN).
   const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
-  ensure(ok,'No autorizado.',401);const solo=String(req.query.solo||'').trim();await ensureAgenteTabla();return agente.diario(solo?{solo,adjunto:String(req.query.adjunto||'')==='1'}:{});}
+  ensure(ok,'No autorizado.',401);
+  if(key==='agente/revision'){await ensureAgenteTabla();return agente.revisionPrevia();}const solo=String(req.query.solo||'').trim();await ensureAgenteTabla();return agente.diario(solo?{solo,adjunto:String(req.query.adjunto||'')==='1'}:{});}
  // Página de impresión del reporte ejecutivo: datos ya incrustados + reporte.js; la abre el navegador headless (lib/reporte-pdf.js)
  // y ejecuta window.__generar() → VEOReport.pdfBase64(). Autorizada por token (igual que agente/diario), sin sesión de usuario.
  if(key==='reporte-impresion'&&method==='GET'){
@@ -376,7 +390,7 @@ async function handle(req,res){
   if(parts[2]==='enviar-ahora'&&method==='POST'){const envio=await agente.diario({forzar:true});await audit(me,null,'agente',`Envío manual del resumen del agente (${envio.enviado?.para??0} destinatario(s))`);return envio;}
   if(parts.length===2&&method==='POST'){
    const email=String(b.email||'').trim().toLowerCase();ensure(EMAIL_RX.test(email)&&email.length<=200,'Correo electrónico no válido.');
-   const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;row.adj_reporte=b.adj_reporte===true;row.aviso_admin=b.aviso_admin===true;
+   const row={email,nombre:cleanText(b.nombre,120)||'',activo:b.activo!==false};for(const c of AGENTE_SECCIONES)row[c]=b[c]!==false;row.adj_reporte=b.adj_reporte===true;row.aviso_admin=b.aviso_admin===true;row.revision_previa=b.revision_previa===true;
    const created=await add('veo_agente_destinatarios',row);await audit(me,null,'agente',`Alta de destinatario del agente: ${email}`);return {ok:true,id:created.id};
   }
   if(parts[2]&&/^\d+$/.test(parts[2])&&method==='PATCH'){
@@ -388,6 +402,7 @@ async function handle(req,res){
    for(const c of AGENTE_SECCIONES)if(b[c]!==undefined)upd[c]=!!b[c];
    if(b.adj_reporte!==undefined)upd.adj_reporte=!!b.adj_reporte;
    if(b.aviso_admin!==undefined)upd.aviso_admin=!!b.aviso_admin;
+   if(b.revision_previa!==undefined)upd.revision_previa=!!b.revision_previa;
    await patch('veo_agente_destinatarios',target.id,upd);await audit(me,null,'agente',`Actualizó destinatario del agente: ${upd.email||target.email}`);return {ok:true};
   }
   // «Prueba»: manda el correo de hoy SÓLO a ese destinatario (con sus secciones). No toca el candado del día ni a los demás.

@@ -879,6 +879,7 @@ function agenteFalso({ camaraCaida = false, corte = CORTE_OK, hoy = HOY_OK, appD
   const pdfCalls = { n: 0 }; // cuántas veces se "generó" el PDF del reporte
   const envios = new Map(); // candado idempotente simulado: fecha -> { fecha, para, resend_id }
   const llaves = new Set(); // Idempotency-Key ya usadas en el Resend falso
+  const revisiones = new Map(); // revisión previa simulada: fecha -> { estado, resend_id }
   Object.assign(ag._src, {
     now: () => ahora,
     db: { raw: async (sql, vals) => {
@@ -904,6 +905,11 @@ function agenteFalso({ camaraCaida = false, corte = CORTE_OK, hoy = HOY_OK, appD
         if (row && row.resend_id == null) envios.delete(vals[0]);
         return [];
       }
+      // Revisión previa (veo_agente_revisiones) y quién recibe sus avisos.
+      if (sql.includes('select estado from veo_agente_revisiones')) { const row = revisiones.get(vals[0]); return row ? [row] : []; }
+      if (sql.includes('insert into veo_agente_revisiones')) { revisiones.set(vals[0], { estado: vals[1], resend_id: vals[2] ?? revisiones.get(vals[0])?.resend_id ?? null }); return []; }
+      if (sql.includes('revision_previa = true')) return (appDest || []).filter(d => d.revision_previa);
+      if (sql.includes('aviso_admin = true')) return (appDest || []).filter(d => d.aviso_admin);
       if (sql.includes('from veo_agente_destinatarios')) return appDest || [];
       if (sql.includes('veo_navori_cierre')) { if (!corte) throw Object.assign(new Error('relation "veo_navori_cierre" does not exist'), { code: '42P01' }); return corte; }
       if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
@@ -933,7 +939,7 @@ function agenteFalso({ camaraCaida = false, corte = CORTE_OK, hoy = HOY_OK, appD
     dormir: async () => {},
     navori: { pauta: async () => hoy },
   });
-  return { ag, enviados, consultas, envios, llaves, pdfCalls, restaurar: () => Object.assign(ag._src, prev) };
+  return { ag, enviados, consultas, envios, llaves, pdfCalls, revisiones, restaurar: () => Object.assign(ag._src, prev) };
 }
 
 test('agente: detecta pantallas caídas, sobrecupo, cámara sin señal y pendientes del CRM', async () => {
@@ -1472,4 +1478,89 @@ test('agente: Puntos de atención — clientes vs meta de 12, comparación diari
     restaurar();
     for (const [k, v] of [['RESEND_API_KEY', envPrev.k], ['VEO_AGENTE_PARA', envPrev.p], ['VEO_AGENTE_PUNTOS', envPrev.x]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
+});
+
+// ── Revisión previa (6:00–7:55): aviso temprano a quien tenga la casilla «Revisión previa» ──
+const MTY = hhmm => new Date(`2026-12-09T${String(Number(hhmm.split(':')[0]) + 6).padStart(2, '0')}:${hhmm.split(':')[1]}:00Z`);
+
+test('agente · revisión previa: desde las 6:00 observa; a las 6:15 avisa SÓLO a quien tiene «Revisión previa», una vez', async () => {
+  const appDest = [DEST('oscar_eguia@vantamedia.mx', { aviso_admin: true }), DEST('ops@veo.mx', { revision_previa: true, activo: false }), DEST('dg@veo.mx')];
+  const { ag, enviados, envios, revisiones, restaurar } = agenteFalso({ appDest, hoy: VACIO });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    ag._src.now = () => MTY('5:50');
+    assert.equal((await ag.revisionPrevia()).estado, 'temprano');
+    ag._src.now = () => MTY('6:05');
+    const o = await ag.revisionPrevia();
+    assert.equal(o.estado, 'observando');
+    assert.ok(o.revision.some(c => c.nombre === 'Lectura de hoy' && !c.ok));
+    assert.equal(enviados.length, 0, 'antes de las 6:15 no avisa');
+    ag._src.now = () => MTY('6:16');
+    const r = await ag.revisionPrevia();
+    assert.equal(r.estado, 'avisado');
+    assert.equal(enviados.length, 1);
+    const e = enviados[0].body;
+    assert.deepEqual(e.to, ['ops@veo.mx'], 'sólo al revisor (aunque esté pausado para el resumen); ni al administrador ni a los demás');
+    assert.match(e.subject, /Revisión previa .*posible falla/);
+    assert.match(e.html, /Revisión previa: posible falla en la lectura de hoy/);
+    assert.match(e.html, /No se ha enviado nada a nadie/);
+    assert.match(e.html, /6:16/);
+    assert.match(e.text, /REVISIÓN PREVIA/);
+    assert.equal(revisiones.get('2026-12-09').estado, 'avisado');
+    assert.equal(envios.size, 0, 'no toca el candado del envío diario');
+    ag._src.now = () => MTY('6:30');
+    assert.equal((await ag.revisionPrevia()).estado, 'ya_avisado');
+    assert.equal(enviados.length, 1, 'no repite el aviso');
+    ag._src.now = () => MTY('7:56');
+    assert.equal((await ag.revisionPrevia()).estado, 'fuera_de_horario');
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente · revisión previa: con la lectura completa no avisa; sin nadie marcado avisa al administrador', async () => {
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  const ok = agenteFalso({ appDest: [DEST('ops@veo.mx', { revision_previa: true })] });
+  try {
+    ok.ag._src.now = () => MTY('6:20');
+    assert.equal((await ok.ag.revisionPrevia()).estado, 'ok');
+    assert.equal((await ok.ag.revisionPrevia()).estado, 'ya_revisado');
+    assert.equal(ok.enviados.length, 0);
+  } finally { ok.restaurar(); }
+  const sinRev = agenteFalso({ appDest: [DEST('oscar_eguia@vantamedia.mx', { aviso_admin: true }), DEST('dg@veo.mx')], hoy: VACIO });
+  try {
+    sinRev.ag._src.now = () => MTY('6:40'); // primera revisión ya pasadas las 6:15: avisa de una vez
+    assert.equal((await sinRev.ag.revisionPrevia()).estado, 'avisado');
+    assert.deepEqual(sinRev.enviados.map(x => x.body.to[0]), ['oscar_eguia@vantamedia.mx']);
+  } finally { sinRev.restaurar(); }
+  const nadie = agenteFalso({ appDest: [DEST('dg@veo.mx')], hoy: VACIO });
+  try {
+    nadie.ag._src.now = () => MTY('6:40');
+    assert.equal((await nadie.ag.revisionPrevia()).estado, 'sin_destinatarios');
+    assert.equal(nadie.enviados.length, 0);
+  } finally { nadie.restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente · revisión previa: /agente/revision exige token y la casilla se guarda desde la app', async () => {
+  resetDb();
+  const { enviados, restaurar } = agenteFalso({ appDest: [DEST('ops@veo.mx', { revision_previa: true })], hoy: VACIO });
+  require('../lib/agente.js')._src.now = () => MTY('6:20');
+  const prevEnv = { ...process.env };
+  const tok = 't'.repeat(40);
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx', AGENTE_TRIGGER_TOKEN: tok });
+  try {
+    assert.equal((await call('GET', 'agente/revision')).status, 401, 'sin token');
+    const r = await call('GET', 'agente/revision', { extra: { authorization: 'Bearer ' + tok } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.estado, 'avisado');
+    assert.deepEqual(enviados.map(x => x.body.to[0]), ['ops@veo.mx']);
+    await addUser('ana', 'admin');
+    const a = await loginAs('ana');
+    const alta = await call('POST', 'agente/destinatarios', { cookie: a.cookie, csrf: a.csrf, body: { email: 'nuevo@veo.mx', revision_previa: true } });
+    assert.equal(alta.status, 200, JSON.stringify(alta.data));
+    const row = db.veo_agente_destinatarios.find(d => d.email === 'nuevo@veo.mx');
+    assert.equal(row.revision_previa, true);
+    assert.equal((await call('PATCH', 'agente/destinatarios/' + row.id, { cookie: a.cookie, csrf: a.csrf, body: { revision_previa: false } })).status, 200);
+    assert.equal(db.veo_agente_destinatarios.find(d => d.id === row.id).revision_previa, false);
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA', 'AGENTE_TRIGGER_TOKEN']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
 });
