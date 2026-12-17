@@ -1112,19 +1112,61 @@ const ENV_AGENTE = ['RESEND_API_KEY', 'VEO_AGENTE_PARA'];
 const restaurarEnv = (prev, ks) => { for (const k of ks) if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; };
 const DEST = (email, extra = {}) => ({ email, nombre: '', activo: true, ver_alertas: true, ver_cierre: true, ver_hoy: true, ver_estatus: true, ver_crm: true, ver_predios: true, adj_reporte: false, ...extra });
 
-test('agente: antes de las 7:55 en Monterrey el envío diario no corre (estado «temprano»), ni toma el candado', async () => {
-  const { ag, enviados, envios, restaurar } = agenteFalso();
-  ag._src.now = () => new Date('2026-12-09T13:50:00Z'); // 7:50 Monterrey
+test('agente: antes de las 7:00 no corre; de 7:00 a 7:59 programa el correo en Resend para las 8:00:00 en punto', async () => {
+  const appDest = [DEST('dg@veo.mx'), DEST('ops@veo.mx')];
+  const { ag, enviados, envios, restaurar } = agenteFalso({ appDest });
+  ag._src.now = () => new Date('2026-12-09T12:50:00Z'); // 6:50 Monterrey
   const prevEnv = { ...process.env };
-  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
   try {
     const r = await ag.diario();
     assert.equal(r.estado, 'temprano');
     assert.equal(enviados.length, 0, 'no se manda nada');
     assert.equal(envios.size, 0, 'el candado queda libre');
-    ag._src.now = () => new Date('2026-12-09T13:56:00Z'); // 7:56: dentro de la tolerancia
+    ag._src.now = () => new Date('2026-12-09T13:41:00Z'); // 7:41: lo dispara el cron de Vercel de las 7
+    const p = await ag.diario();
+    assert.equal(p.estado, 'programado');
+    assert.equal(enviados.length, 2, 'uno por destinatario');
+    for (const e of enviados) {
+      assert.equal(e.body.scheduled_at, '2026-12-09T14:00:00.000Z', 'Resend lo entrega a las 8:00:00 de Monterrey');
+      assert.match(e.init.headers['Idempotency-Key'], /^veo-agente\/2026-12-09\//);
+      assert.match(e.body.html, /08:00|8:00/, 'el encabezado dice la hora en que llega');
+    }
+    assert.match(envios.get('2026-12-09').resend_id, /^programado:/);
+    // A las 8:00 llegan GitHub / el cron de respaldo: no se duplica.
+    ag._src.now = () => new Date('2026-12-09T14:00:05Z');
+    const otra = await ag.diario();
+    assert.equal(otra.estado, 'ya_enviado');
+    assert.match(otra.enviado.motivo, /programado/);
+    assert.equal(enviados.length, 2);
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: a las 7:xx con la lectura incompleta NO programa nada; a las 8:00 sigue el flujo normal', async () => {
+  const { ag, enviados, envios, restaurar } = agenteFalso({ hoy: VACIO });
+  ag._src.now = () => new Date('2026-12-09T13:41:00Z');
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  try {
+    assert.equal((await ag.diario()).estado, 'esperando_datos');
+    assert.equal(enviados.length, 0);
+    assert.equal(envios.size, 0, 'el candado queda libre para las 8:00');
+    ag._src.navori = { _reset: () => {}, pauta: async () => HOY_OK };
+    ag._src.now = () => new Date('2026-12-09T14:02:00Z');
     assert.equal((await ag.diario()).estado, 'enviado');
-    assert.equal(enviados.length, 1);
+    assert.equal(enviados[0].body.scheduled_at, undefined, 'después de las 8:00 sale de inmediato');
+  } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
+});
+
+test('agente: la prueba va programada a 1 minuto (mismo camino que el envío de las 8:00)', async () => {
+  const { ag, enviados, restaurar } = agenteFalso();
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'dg@veo.mx' });
+  try {
+    const r = await ag.diario({ solo: 'dg@veo.mx' });
+    assert.equal(r.estado, 'enviado');
+    assert.equal(enviados[0].body.scheduled_at, '2026-12-09T14:01:00.000Z');
+    assert.deepEqual(enviados[0].body.to, ['dg@veo.mx']);
   } finally { restaurar(); restaurarEnv(prevEnv, ENV_AGENTE); }
 });
 

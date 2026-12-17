@@ -34,7 +34,9 @@ Ver `.env.example`:
 
 `lib/agente.js`. Cada mañana revisa pantallas (Navori, día anterior, y pauta de hoy), cámaras (Hik-Connect), CRM y expedientes, y manda el resumen por correo con Resend. De la base sólo escribe su candado del día (`veo_agente_envios`) y el registro de la revisión previa (`veo_agente_revisiones`).
 
-**Hora de envío: lo más cerca posible de las 8:00:00 de Monterrey.** Dos disparadores llaman `GET /api/agente/diario`:
+**Hora de envío: 8:00:00 en punto, programado en Resend.** GitHub no es confiable para la hora (el 16 dic las corridas llegaron con ~10 h de retraso) y el cron de Vercel en plan Hobby corre en cualquier minuto de su hora. Por eso el cron de Vercel de las 7 (`5 13 * * *`, llega entre 7:00 y 7:59) revisa la lectura y, si está completa, deja el correo de cada destinatario **programado en Resend (`scheduled_at`) para las 8:00:00**: responde `estado: "programado"` y los disparadores de las 8:00 reciben `ya_enviado`. Si a esa hora la lectura no está completa, no programa nada y a las 8:00 sigue el flujo de siempre (espera hasta las 8:15 y, si sigue mal, retiene). Antes de las 7:00 el envío diario responde `temprano`. La **✉ Prueba** también va programada (llega en 1 minuto) para probar el mismo camino.
+
+Además (respaldo, y para la revisión previa): Dos disparadores llaman `GET /api/agente/diario`:
 
 - **GitHub Actions** (`.github/workflows/agente-diario.yml`), el principal. GitHub arranca las tareas programadas con retraso (la de las 5:17 arranca entre 6:12 y 6:54), así que hay corridas programadas desde las 3:07 de Monterrey (3:07, 3:43, 4:19, 4:53, 5:17, 6:41, 7:23 y 8:09). Cada una hace la **revisión previa** de 6:00 a 7:50 (ver abajo), luego espera hasta las 8:00:00 en punto, llama, e **insiste cada 45 s** hasta que el agente responda que el correo del día ya salió. Si a las 11:00 no lo logra, la corrida falla y GitHub avisa por correo al dueño del repositorio.
 - **Cron de Vercel** (`vercel.json`, 14:20 UTC = 8:20), respaldo tardío: corre después del margen de espera de la lectura de hoy; si GitHub ya envió, no hace nada.
@@ -43,7 +45,7 @@ Que varios disparadores lleguen a la vez no duplica correos:
 
 - **Candado diario** (`veo_agente_envios`, una fila por día). El primero que lo toma envía; los demás reciben `estado: "en_curso"` o `"ya_enviado"`. Si un intento muere a medias (Vercel corta a los 60 s), el candado vence a los 3 min y el siguiente intento lo retoma.
 - **Llave de Resend por día y destinatario** (`Idempotency-Key: veo-agente/AAAA-MM-DD/correo`). Aunque se reintente, nadie recibe el correo dos veces. Si un destinatario falla, los demás lo reciben igual y el reintento sólo le llega a quien faltó.
-- **Horario.** Antes de las 7:55 el envío diario no corre (`estado: "temprano"`).
+- **Horario.** Antes de las 7:00 el envío diario no corre (`estado: "temprano"`); de 7:00 a 7:59 programa; desde las 8:00 envía.
 
 **Revisión previa (6:00–6:15): aviso temprano para reaccionar antes de las 8:00.** `GET /api/agente/revision` (mismos tokens). Desde las 6:00 el disparador de GitHub llama cada minuto (y el cron de Vercel a las 12:15 UTC = 6:15, de respaldo). El agente hace la misma revisión de la tabla de abajo:
 
