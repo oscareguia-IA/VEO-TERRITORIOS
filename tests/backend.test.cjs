@@ -1747,6 +1747,7 @@ test('agente · recorrido de mercado: el PDF va tal cual (páginas en línea), p
     assert.deepEqual(m.attachments.map(x => [x.filename, x.content_id, x.disposition]), [['recorrido-p1.jpg', 'recorrido-p1', 'inline'], ['recorrido-p2.jpg', 'recorrido-p2', 'inline']], 'sólo las páginas, en línea: sin PDF adjunto');
     assert.ok(m.html.indexOf('cid:recorrido-p2') < m.html.indexOf('Recomendación y análisis del agente'), 'primero el PDF tal cual; al final el agente');
     assert.match(m.html, /Correo de prueba/); assert.match(m.html, /Por dónde empezar/); assert.match(m.html, /Oriental Wok/);
+    assert.doesNotMatch(m.html, /Abrir VEO Territorios/, 'sin botón a la app al final'); assert.doesNotMatch(m.text, /veocrm\.vercel\.app/);
     assert.match(m.html, /Gobierno, partidos e instituciones \(\d+\):<\/b> DIF Nuevo León/);
     assert.equal(db.veo_agente_recorridos[0].enviado_at, undefined, 'la prueba no cuenta como envío');
     enviados.length = 0;
