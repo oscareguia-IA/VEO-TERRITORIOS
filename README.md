@@ -101,7 +101,7 @@ Los usuarios se crean desde la app (**Gestión de credenciales**), no por SQL.
   con TLS verificado contra la CA del proyecto de DigitalOcean.
 - **Archivos** (fotos, PDF, videos): DigitalOcean Spaces, bucket privado `dooh-media` (nyc3), carpeta `veo/` (`lib/spaces.js`, firma S3 v4 propia).
   Variables en Vercel: `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`, `SPACES_BUCKET`, `SPACES_REGION`, `SPACES_PREFIX`. Sin ellas se usa Supabase Storage.
-  El navegador sube y descarga con URL firmadas de 15 min; el Space necesita CORS para `https://veocrm.vercel.app` (GET, PUT, HEAD).
+  El navegador sube y descarga con URL firmadas de 15 min; el Space necesita CORS para `https://veocrm.vercel.app` y `https://veo-territorios.vercel.app` (GET, PUT, HEAD). La app agrega sola el origen que falte (copiando la regla existente) la primera vez que un administrador abre el Agente; si las llaves no tienen permiso para cambiar el CORS, queda en los logs como `VEO_SPACES cors` y se agrega a mano en DigitalOcean → Spaces → dooh-media → Settings → CORS.
 - **Esquema**: `db/esquema_digitalocean.sql` (idempotente). Cambios futuros: archivos nuevos en `db/migraciones/`, sólo aditivos.
 - **Volver a Supabase** en una emergencia: en Vercel poner `VEO_DB_PROVIDER=supabase` y redeploy (los datos nuevos de DigitalOcean habría que copiarlos de regreso).
 - **VS Code**: abrir esta carpeta, instalar las extensiones recomendadas (SQLTools + driver PostgreSQL) y conectar a

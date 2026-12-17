@@ -198,6 +198,16 @@ async function validateGeo(id,point){
  const lat=+point.lat,lng=+point.lng;ensure(id>=1&&id<=CORRIDOR_MAX&&Number.isFinite(lat)&&Number.isFinite(lng),'Coordenadas inválidas.');
  return {ok:true,status:'ok',message:'Ubicación registrada.'}; // verificación de corredor (Overpass) desactivada a petición del cliente 2026-11-15; versión anterior en el historial git
 }
+// CORS del almacenamiento (Spaces): el navegador sube directo con URL firmadas y el bucket sólo lo permite desde los
+// orígenes de su configuración. La app se usa desde sus dos dominios, así que al abrir el Agente (sólo Admin/DG) se
+// asegura una vez por instancia que ambos estén. Idempotente; si falla se registra y se reintenta en la siguiente visita.
+const ORIGENES_APP=['https://veocrm.vercel.app','https://veo-territorios.vercel.app'];
+let corsSpacesListo=false;
+async function asegurarCorsSpaces(){
+ if(corsSpacesListo||!spaces.enabled())return;
+ try{const r=await spaces.ensureCorsOrigins(ORIGENES_APP);corsSpacesListo=true;if(r.cambiado)console.log('VEO_SPACES cors: se agregaron',r.agregados.join(', '))}
+ catch(e){console.error('VEO_SPACES cors',String(e.message||e).slice(0,200))}
+}
 // La tabla de destinatarios del agente se crea sola, idempotente, la primera vez que un administrador abre
 // el panel (en producción corre contra DigitalOcean). Registro: db/migraciones/20261209_agente_destinatarios.sql
 let agenteTablaLista=false;
@@ -450,6 +460,7 @@ async function handle(req,res){
   await ensureAgenteTabla();
   const MAX_PDF=25*1024*1024,MAX_PAG=12,MAX_IMG=4*1024*1024;
   const RX_REC=/^agente-recorridos\/([0-9a-f-]{36})(?:\.pdf|-p(\d{1,2})\.jpg)$/;
+  await asegurarCorsSpaces();
   // Calendario/registro: todos los recorridos cargados (enviados o sólo guardados), del más reciente al más antiguo.
   if(parts.length===2&&method==='GET')return {recorridos:await list('veo_agente_recorridos',{order:'id.desc',limit:1000})};
   if(parts[2]==='texto'&&method==='POST'){

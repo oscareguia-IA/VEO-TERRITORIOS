@@ -1776,3 +1776,32 @@ test('agente · prueba del correo diario: si el destinatario no tiene ninguna se
     assert.equal(enviados.length, 0);
   } finally { restaurar(); if (prev === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = prev; }
 });
+
+test('spaces: el CORS del bucket suma el segundo dominio de la app copiando la regla existente, sin tocar nada si ya está', async () => {
+  const spaces = require('../lib/spaces.js');
+  Object.assign(process.env, { SPACES_ACCESS_KEY_ID: 'DO00PRUEBA', SPACES_SECRET_ACCESS_KEY: 'secreto-prueba', SPACES_BUCKET: 'dooh-media', SPACES_REGION: 'nyc3', SPACES_PREFIX: 'veo/' });
+  const prev = global.fetch;
+  let xml = '<?xml version="1.0" encoding="UTF-8"?><CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><CORSRule><ID>r1</ID><AllowedOrigin>https://veocrm.vercel.app</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><MaxAgeSeconds>3000</MaxAgeSeconds></CORSRule></CORSConfiguration>';
+  const puts = [];
+  global.fetch = async (url, o = {}) => {
+    const u = new URL(url);
+    assert.equal(u.hostname, 'dooh-media.nyc3.digitaloceanspaces.com'); assert.equal(u.pathname, '/'); assert.equal(u.search, '?cors=');
+    if (o.method === 'PUT') { puts.push(o); xml = o.body; return new Response('', { status: 200 }); }
+    return new Response(xml, { status: 200 });
+  };
+  try {
+    const o = ['https://veocrm.vercel.app', 'https://veo-territorios.vercel.app'];
+    const r = await spaces.ensureCorsOrigins(o);
+    assert.deepEqual(r, { cambiado: true, agregados: ['https://veo-territorios.vercel.app'] });
+    assert.equal(puts.length, 1);
+    const md5 = require('node:crypto').createHash('md5').update(puts[0].body).digest('base64');
+    assert.equal(puts[0].headers['content-md5'], md5); assert.match(puts[0].headers.Authorization, /SignedHeaders=[^,]*content-md5/);
+    const reglas = puts[0].body.match(/<CORSRule>[\s\S]*?<\/CORSRule>/g);
+    assert.equal(reglas.length, 2);
+    assert.match(reglas[0], /veocrm\.vercel\.app/);
+    assert.match(reglas[1], /<AllowedOrigin>https:\/\/veo-territorios\.vercel\.app<\/AllowedOrigin><AllowedMethod>GET<\/AllowedMethod><AllowedMethod>PUT<\/AllowedMethod><AllowedMethod>HEAD<\/AllowedMethod><AllowedHeader>\*<\/AllowedHeader><MaxAgeSeconds>3000/);
+    assert.doesNotMatch(reglas[1], /<ID>|veocrm/);
+    assert.deepEqual(await spaces.ensureCorsOrigins(o), { cambiado: false, agregados: [] });
+    assert.equal(puts.length, 1);
+  } finally { global.fetch = prev; for (const k of ['SPACES_ACCESS_KEY_ID', 'SPACES_SECRET_ACCESS_KEY', 'SPACES_BUCKET', 'SPACES_REGION', 'SPACES_PREFIX']) delete process.env[k]; }
+});
