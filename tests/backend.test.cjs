@@ -1606,3 +1606,47 @@ test('agente · revisión previa: /agente/revision exige token y la casilla se g
     assert.equal(db.veo_agente_destinatarios.find(d => d.id === row.id).revision_previa, false);
   } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA', 'AGENTE_TRIGGER_TOKEN']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
 });
+
+// ── VNNOX (telemetría real de las pantallas, sólo lectura) ──
+test('vnnox: arma brillo, player y procesador por pantalla con caché y sólo rutas de lectura', async () => {
+  const vn = require('../lib/vnnox.js');
+  const prev = { k: process.env.VNNOX_APP_KEY, s: process.env.VNNOX_APP_SECRET }, d0 = { ...vn._deps };
+  const llamadas = [];
+  try {
+    const cams = [{ id: 'ruiz-cortines-oriente', info: { brillo: 95, consumo: { kw: 19 } } }, { id: 'abraham-lincoln-poniente', info: {} }, { id: 'otra', info: { brillo: 50 } }];
+    assert.deepEqual(await vn.conTelemetria(cams), cams, 'sin llaves no cambia nada');
+    process.env.VNNOX_APP_KEY = 'k'; process.env.VNNOX_APP_SECRET = 's'; vn._reset();
+    let t = Date.parse('2026-12-17T17:00:00Z'), falla = false;
+    Object.assign(vn._deps, { now: () => t, dormir: async () => {}, fetch: async (url, o) => {
+      llamadas.push({ url, o });
+      assert.ok(o.headers.CheckSum && o.headers.Nonce && o.headers.CurTime && o.headers.AppKey === 'k');
+      if (falla) return { ok: false, status: 500, json: async () => ({}) };
+      const body = url.includes('/player/list') ? { rows: [{ sn: '25C23A000004426', onlineStatus: 1 }, { sn: '26519A000006413', onlineStatus: 0, lastOnlineTime: '2026-12-16 10:00:00' }] }
+        : url.includes('/screen/list') ? { items: [{ sn: '25C23A000004426-00', status: 1, brightness: 95 }, { sn: '26519A000006413-00', status: 1, brightness: -1 }] }
+        : { value: [{ sn: '25C23A000004426', receivingCard: { monitor: [{ status: true, temperature: '57.0' }, { status: true, temperature: '69.4' }], alarm: [] } },
+                    { sn: '26519A000006413', receivingCard: { monitor: [{ status: false, temperature: '40' }, { status: true, temperature: '41' }], alarm: [] } }] };
+      return { ok: true, status: 200, json: async () => body };
+    } });
+    const r = await vn.conTelemetria(cams);
+    assert.equal(llamadas.length, 3);
+    assert.ok(llamadas.every(l => /\/v2\/(player\/list|device-status-monitor\/(screen\/list|all))/.test(l.url)));
+    assert.equal(r[0].info.brillo, 95); assert.deepEqual(r[0].info.consumo, { kw: 19 });
+    assert.deepEqual(r[0].info.player, { estado: 'En Operación', detalle: 'En línea en VNNOX' });
+    assert.deepEqual(r[0].info.procesador, { estado: 'Sin Alarma', detalle: '2 tarjetas receptoras OK · temp. máx. 69 °C' });
+    assert.equal(r[0].info.telemetria.fuente, 'VNNOX');
+    assert.equal(r[1].info.brillo, null, 'brillo -1 = sin dato');
+    assert.equal(r[1].info.player.estado, 'Fuera de línea');
+    assert.equal(r[1].info.procesador.estado, 'Alarma'); assert.match(r[1].info.procesador.detalle, /1 de 2 tarjetas receptoras con falla/);
+    assert.equal(r[2].info.brillo, 50, 'pantalla sin VNNOX no cambia');
+    t += 4 * 60000; await vn.conTelemetria(cams); assert.equal(llamadas.length, 3, 'caché de 5 min');
+    t += 2 * 60000; falla = true; const r2 = await vn.conTelemetria(cams);
+    assert.equal(llamadas.length, 4); assert.equal(r2[0].info.brillo, 95, 'si VNNOX falla se usa la última lectura (< 1 h)');
+    t += 60 * 60000; const r3 = await vn.conTelemetria(cams);
+    assert.equal(r3[0].info.brillo, null, 'sin lectura vigente: «Por conectar», nunca el dato fijo');
+    assert.equal(r3[0].info.player, null);
+  } finally {
+    Object.assign(vn._deps, d0); vn._reset();
+    if (prev.k === undefined) delete process.env.VNNOX_APP_KEY; else process.env.VNNOX_APP_KEY = prev.k;
+    if (prev.s === undefined) delete process.env.VNNOX_APP_SECRET; else process.env.VNNOX_APP_SECRET = prev.s;
+  }
+});

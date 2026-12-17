@@ -45,8 +45,10 @@ const hik=require('../lib/hikconnect.js');
 const navori=require('../lib/navori.js');
 const ventadash=require('../lib/ventadash.js');
 const agente=require('../lib/agente.js');
+const vnnox=require('../lib/vnnox.js');
 // Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
-async function camerasConPauta(){const cams=hik.cameraList();let p=null;try{p=await navori.pauta()}catch(e){console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120))}
+// Brillo, player y procesador vienen de VNNOX (lib/vnnox.js) y se piden en paralelo con Navori.
+async function camerasConPauta(){let p=null;const [cams]=await Promise.all([vnnox.conTelemetria(hik.cameraList()),navori.pauta().then(x=>{p=x}).catch(e=>console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120)))]);
  if(!p)return cams;
  return cams.map(c=>{const s=p.pantallas[c.navori];return {...c,info:{...(c.info||{}),pauta:{periodo:p.periodo,capacidad:p.capacidad,venta:s?.venta||[],filler:s?.filler||[]}}}})}
 async function rest(table,{query={},method='GET',data,returning=true}={}){
