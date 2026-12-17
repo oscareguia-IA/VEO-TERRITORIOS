@@ -257,6 +257,7 @@ async function ensureAgenteTabla(){
    mensaje text not null default '',
    contenido text not null default '',
    paginas text not null default '[]',
+   fecha text,
    storage_path text not null unique,
    original_filename text not null,
    size_bytes bigint,
@@ -267,6 +268,8 @@ async function ensureAgenteTabla(){
    enviado_a text)`);
  await pgrest.raw(`alter table veo_agente_recorridos add column if not exists contenido text not null default ''`);
  await pgrest.raw(`alter table veo_agente_recorridos add column if not exists paginas text not null default '[]'`);
+ // Fecha del recorrido (AAAA-MM-DD, texto para no depender de zonas horarias): ordena el calendario de la app.
+ await pgrest.raw(`alter table veo_agente_recorridos add column if not exists fecha text`);
  agenteTablaLista=true;
 }
 // Columnas de "On Hold" y "Cancelado" en veo_predios (se agregan solas, idempotente).
@@ -447,7 +450,8 @@ async function handle(req,res){
   await ensureAgenteTabla();
   const MAX_PDF=25*1024*1024,MAX_PAG=12,MAX_IMG=4*1024*1024;
   const RX_REC=/^agente-recorridos\/([0-9a-f-]{36})(?:\.pdf|-p(\d{1,2})\.jpg)$/;
-  if(parts.length===2&&method==='GET')return {recorridos:await list('veo_agente_recorridos',{order:'id.desc',limit:30})};
+  // Calendario/registro: todos los recorridos cargados (enviados o sólo guardados), del más reciente al más antiguo.
+  if(parts.length===2&&method==='GET')return {recorridos:await list('veo_agente_recorridos',{order:'id.desc',limit:1000})};
   if(parts[2]==='texto'&&method==='POST'){
    const crudo=String(b.texto||'').slice(0,200000);const inv=agente.inventarioRecorrido(crudo);
    return {ubicaciones:inv.ubicaciones.length,anuncios:inv.anuncios||0,distintos:inv.distintos||0};
@@ -467,7 +471,9 @@ async function handle(req,res){
    const size=await files.size(b.storage_path);ensure(size>0&&size<=MAX_PDF,'No se localizó el PDF cargado o supera 25 MB.');
    for(const x of pags){const t=await files.size(x);ensure(t>0&&t<=MAX_IMG,'No se localizó una de las páginas del PDF.')}
    const crudo=String(b.texto||'').slice(0,200000);const contenido=agente.textoInventario(agente.inventarioRecorrido(crudo),crudo).slice(0,60000);
-   const created=await add('veo_agente_recorridos',{storage_path:b.storage_path,original_filename:cleanText(b.original_filename,160)||'recorrido.pdf',size_bytes:size,subido_por:me.display_name||'',contenido,paginas:JSON.stringify(pags)});
+   const hoyMty=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey'}).format(new Date());
+   const fecha=/^\d{4}-\d{2}-\d{2}$/.test(String(b.fecha||''))&&!isNaN(Date.parse(b.fecha+'T12:00:00Z'))&&b.fecha>='2020-01-01'&&b.fecha<=hoyMty?b.fecha:hoyMty;
+   const created=await add('veo_agente_recorridos',{fecha,storage_path:b.storage_path,original_filename:cleanText(b.original_filename,160)||'recorrido.pdf',size_bytes:size,subido_por:me.display_name||'',contenido,paginas:JSON.stringify(pags)});
    await audit(me,null,'agente',`Cargó el recorrido de mercado ${cleanText(b.original_filename,160)}`);return {ok:true,id:created.id};
   }
   if(parts[2]&&/^\d+$/.test(parts[2])){

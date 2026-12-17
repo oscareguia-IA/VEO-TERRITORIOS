@@ -1727,8 +1727,16 @@ test('agente · recorrido de mercado: el PDF va tal cual (páginas en línea), p
     assert.equal(f.status, 200); assert.match(f.data.pdf.storage_path, /^agente-recorridos\/[0-9a-f-]{36}\.pdf$/);
     const pags = f.data.paginas.map(x => x.storage_path); assert.deepEqual(pags.map(x => x.slice(-7)), ['-p1.jpg', '-p2.jpg']);
     assert.equal((await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f.data.pdf.storage_path, paginas: ['agente-recorridos/otro-p1.jpg'] } })).status, 400, 'páginas de otro archivo');
-    const c = await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f.data.pdf.storage_path, original_filename: 'Recorrido.pdf', paginas: pags, texto: TEXTO_PDF } });
+    const c = await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f.data.pdf.storage_path, original_filename: 'Recorrido.pdf', paginas: pags, texto: TEXTO_PDF, fecha: '2026-12-10' } });
     assert.equal(c.status, 200, JSON.stringify(c.data));
+    assert.equal(db.veo_agente_recorridos[0].fecha, '2026-12-10', 'fecha del recorrido para el calendario');
+    const lista = await call('GET', 'agente/recorridos', o);
+    assert.equal(lista.data.recorridos.length, 1, 'el registro incluye los guardados sin enviar');
+    const f2 = await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'Otro.pdf', size_bytes: 10, paginas: 1 } });
+    const c2 = await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f2.data.pdf.storage_path, original_filename: 'Otro.pdf', paginas: [f2.data.paginas[0].storage_path], fecha: '2099-01-01' } });
+    assert.equal(c2.status, 200);
+    assert.equal(db.veo_agente_recorridos[1].fecha, new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Monterrey' }).format(new Date()), 'fecha futura → hoy');
+    assert.equal((await call('DELETE', `agente/recorridos/${c2.data.id}`, o)).status, 200);
     assert.match(db.veo_agente_recorridos[0].contenido, /^Publicidad exterior/);
     assert.equal(enviados.length, 0, 'cargar el PDF no manda nada');
     const p = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba' } });

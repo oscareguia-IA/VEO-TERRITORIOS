@@ -1827,3 +1827,26 @@ img.rs-missing{visibility:hidden}
 .ag-rec-pick span{min-width:0}.ag-rec-pick b{display:block;font-size:12.5px;color:#e3efff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-rec-pick small{display:block;font-size:10.5px;color:#85a3be;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-rec-pick:has(input:checked){border-color:#8e76fb;background:#251d4a}
+/* Calendario de recorridos (registro, sólo administración) */
+.rec-cal-wrap{display:grid;grid-template-columns:minmax(260px,330px) minmax(0,1fr);gap:22px;align-items:start}
+@media (max-width:900px){.rec-cal-wrap{grid-template-columns:1fr}}
+.rec-cal{border:1px solid #233f5d;border-radius:14px;background:#0b1d35;padding:12px}
+.rec-cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.rec-cal-head b{font-family:'Space Grotesk',sans-serif;font-size:14px}
+.rec-cal-head .icon-btn{width:30px;height:30px;font-size:16px}
+.rec-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.rec-cal-w{text-align:center;font-size:9.5px;font-weight:800;color:#6f8aa5;padding:2px 0}
+.rec-cal-d{position:relative;aspect-ratio:1;border:1px solid transparent;border-radius:9px;background:#10253f;color:#9eb3c9;font-size:11.5px;font-weight:700;padding:0}
+.rec-cal-d:hover{border-color:#47cfe1}
+.rec-cal-d i{position:absolute;right:3px;top:2px;font-style:normal;font-size:8.5px;font-weight:900;color:#fff}
+.rec-cal-d.is-has{background:#3b2f7a;color:#fff}
+.rec-cal-d.is-env{background:#17614f;color:#fff}
+.rec-cal-d.is-hoy{border-color:#61d7dc}
+.rec-cal-d.is-sel{outline:2px solid #ff4f86;outline-offset:1px}
+.rec-cal-ley{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;font-size:10.5px;color:#85a3be}
+.rec-cal-ley span{width:10px;height:10px;border-radius:3px;display:inline-block}
+.rec-cal-ley .is-has{background:#3b2f7a}.rec-cal-ley .is-env{background:#17614f;margin-left:6px}
+.rec-cal-dia{min-width:0}
+.ag-rec-fecha{display:flex;align-items:center;gap:8px;font-size:10px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:#91abc2}
+.ag-rec-fecha input{background:#122338;border:1px solid #365067;border-radius:9px;color:#eff6ff;padding:6px 8px;font-size:12px;color-scheme:dark}
+@media (max-width:560px){.ag-rec-row{flex-wrap:wrap}.ag-rec-row .ag-spacer{display:none}}

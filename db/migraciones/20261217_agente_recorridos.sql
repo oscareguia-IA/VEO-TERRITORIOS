@@ -8,7 +8,8 @@ create table if not exists veo_agente_recorridos(
   corredor text not null default '',
   mensaje text not null default '',
   contenido text not null default '',
-  paginas text not null default '[]',   -- JSON: imágenes JPEG de cada página (agente-recorridos/<uuid>-pN.jpg), van en línea en el correo  -- texto del PDF ordenado por ubicación: va en el cuerpo del correo
+  paginas text not null default '[]',
+  fecha text,                           -- fecha del recorrido AAAA-MM-DD (calendario de la app; sólo Admin/DG)   -- JSON: imágenes JPEG de cada página (agente-recorridos/<uuid>-pN.jpg), van en línea en el correo  -- texto del PDF ordenado por ubicación: va en el cuerpo del correo
   storage_path text not null unique,   -- agente-recorridos/<uuid>.pdf en el Space privado
   original_filename text not null,
   size_bytes bigint,
