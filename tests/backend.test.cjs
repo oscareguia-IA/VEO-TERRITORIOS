@@ -13,7 +13,7 @@ const { hashPassword, checkPassword, signedSession, decodeSession } = api._inter
 // ── Supabase falso ──────────────────────────────────────────────
 let db, lastQueries, rpcLocks;
 function resetDb() {
-  db = { veo_users: [], veo_predios: [], veo_documents: [], veo_comments: [], veo_requests: [], veo_activity: [], veo_agente_destinatarios: [] };
+  db = { veo_users: [], veo_predios: [], veo_documents: [], veo_comments: [], veo_requests: [], veo_activity: [], veo_agente_destinatarios: [], veo_agente_recorridos: [] };
   lastQueries = [];
   rpcLocks = {};
 }
@@ -910,6 +910,7 @@ function agenteFalso({ camaraCaida = false, corte = CORTE_OK, hoy = HOY_OK, appD
       if (sql.includes('insert into veo_agente_revisiones')) { revisiones.set(vals[0], { estado: vals[1], resend_id: vals[2] ?? revisiones.get(vals[0])?.resend_id ?? null }); return []; }
       if (sql.includes('revision_previa = true')) return (appDest || []).filter(d => d.revision_previa);
       if (sql.includes('aviso_admin = true')) return (appDest || []).filter(d => d.aviso_admin);
+      if (sql.includes('recorridos = true')) return (appDest || []).filter(d => d.recorridos);
       if (sql.includes('from veo_agente_destinatarios')) return appDest || [];
       if (sql.includes('veo_navori_cierre')) { if (!corte) throw Object.assign(new Error('relation "veo_navori_cierre" does not exist'), { code: '42P01' }); return corte; }
       if (sql.includes('navori_sync_log')) return [{ ultimo_ok: '2026-12-09T04:37:00Z', fallas: 0, error: null }];
@@ -1649,4 +1650,50 @@ test('vnnox: arma brillo, player y procesador por pantalla con caché y sólo ru
     if (prev.k === undefined) delete process.env.VNNOX_APP_KEY; else process.env.VNNOX_APP_KEY = prev.k;
     if (prev.s === undefined) delete process.env.VNNOX_APP_SECRET; else process.env.VNNOX_APP_SECRET = prev.s;
   }
+});
+
+// ── Recorrido de mercado: PDF compartido MANUALMENTE con el equipo comercial ──
+test('agente · recorrido de mercado: prueba sólo al administrador, envío manual a la casilla «Recorridos», sin duplicar', async () => {
+  resetDb();
+  const { enviados, restaurar } = agenteFalso({ appDest: [DEST('admin@veo.mx', { aviso_admin: true, nombre: 'Oscar' }), DEST('ventas1@veo.mx', { recorridos: true, activo: false, nombre: 'Laura' }), DEST('ventas2@veo.mx', { recorridos: true }), DEST('otro@veo.mx')] });
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
+  try {
+    await addUser('beto', 'broker');
+    assert.equal((await call('GET', 'agente/recorridos', { cookie: (await loginAs('beto')).cookie })).status, 403, 'sólo Admin/DG');
+    await addUser('ana', 'admin');
+    const a = await loginAs('ana'), o = { cookie: a.cookie, csrf: a.csrf };
+    const g = await call('GET', 'agente/recorridos', o);
+    assert.equal(g.status, 200); assert.match(g.data.mensaje_sugerido, /compartiremos de forma continua/);
+    assert.equal((await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'fotos.zip', size_bytes: 10 } })).status, 400, 'sólo PDF');
+    assert.equal((await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'r.pdf', size_bytes: 30 * 1024 * 1024 } })).status, 400, 'máx. 25 MB');
+    const f = await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'Recorrido Constitución.pdf', size_bytes: 1234 } });
+    assert.equal(f.status, 200); assert.match(f.data.storage_path, /^agente-recorridos\/[0-9a-f-]{36}\.pdf$/);
+    assert.equal((await call('POST', 'agente/recorridos', { ...o, body: { storage_path: '../otro/x.pdf' } })).status, 400);
+    const c = await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f.data.storage_path, original_filename: 'Recorrido Constitución.pdf' } });
+    assert.equal(c.status, 200, JSON.stringify(c.data));
+    assert.equal(enviados.length, 0, 'subir el PDF no manda nada');
+    const msg = g.data.mensaje_sugerido;
+    const p = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba', corredor: 'Constitución', mensaje: msg } });
+    assert.equal(p.status, 200, JSON.stringify(p.data));
+    assert.deepEqual(enviados.map(e => e.body.to[0]), ['admin@veo.mx'], 'la prueba sólo le llega al administrador');
+    assert.match(enviados[0].body.subject, /^\[PRUEBA\] .*Recorrido de mercado: Constitución/);
+    const pdf = enviados[0].body.attachments.find(x => x.content_type === 'application/pdf');
+    assert.equal(pdf.filename, 'Recorrido Constitución.pdf'); assert.ok(pdf.path, 'Resend descarga el PDF de la URL firmada');
+    assert.match(enviados[0].body.html, /Correo de prueba/); assert.match(enviados[0].body.html, /Corredores recorridos: Constitución/);
+    assert.equal(db.veo_agente_recorridos[0].enviado_at, undefined, 'la prueba no cuenta como envío');
+    enviados.length = 0;
+    const e = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo' } });
+    assert.equal(e.status, 200, JSON.stringify(e.data));
+    assert.deepEqual(enviados.map(x => x.body.to[0]), ['ventas1@veo.mx', 'ventas2@veo.mx'], 'a quien tiene «Recorridos», aunque tenga pausado el diario');
+    assert.ok(enviados.every(x => !/PRUEBA/.test(x.body.subject) && x.init.headers['Idempotency-Key'].startsWith(`veo-recorrido/${c.data.id}/1/`)));
+    assert.match(enviados[0].body.html, /¡Hola, Laura!/); assert.match(enviados[0].body.text, /compartiremos de forma continua/);
+    assert.ok(db.veo_agente_recorridos[0].enviado_at); assert.equal(db.veo_agente_recorridos[0].envios, 1);
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo' } })).status, 409, 'no se reenvía por accidente');
+    enviados.length = 0;
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', reenviar: true } })).status, 200);
+    assert.equal(enviados.length, 2); assert.ok(enviados[0].init.headers['Idempotency-Key'].includes('/2/'));
+    assert.equal((await call('DELETE', `agente/recorridos/${c.data.id}`, o)).status, 200);
+    assert.equal(db.veo_agente_recorridos.length, 0);
+  } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
 });

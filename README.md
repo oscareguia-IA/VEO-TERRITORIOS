@@ -75,7 +75,9 @@ Ojo: las cifras de hoy son reproducciones que Navori va subiendo durante el día
 
 Respuesta de `/api/agente/diario`: `estado` = `enviado` | `ya_enviado` (terminado; también el día que se retuvo) · `retenido` (se avisó al administrador) · `en_curso` | `temprano` | `esperando_datos` (reintentar) · HTTP ≠ 200 si falló (reintentar).
 
-**Destinatarios:** la lista que Administración y DG gestionan en la app (tabla `veo_agente_destinatarios`). Cada persona recibe un correo con sus secciones y, si lo activó, el reporte ejecutivo en PDF adjunto. Extras por tarjeta: 🛡️ Administrador del agente (`aviso_admin`: aviso de correo retenido a las 8:15) y 🔎 Revisión previa (`revision_previa`: aviso de las 6:15). Sólo si esa lista falla se usa `VEO_AGENTE_PARA`.
+**Destinatarios:** la lista que Administración y DG gestionan en la app (tabla `veo_agente_destinatarios`). Cada persona recibe un correo con sus secciones y, si lo activó, el reporte ejecutivo en PDF adjunto. Extras por tarjeta: 🛡️ Administrador del agente (`aviso_admin`: aviso de correo retenido a las 8:15) y 🔎 Revisión previa (`revision_previa`: aviso de las 6:15) y 📍 Recorridos de mercado (`recorridos`, abajo). Sólo si esa lista falla se usa `VEO_AGENTE_PARA`.
+
+**Recorrido de mercado (envío manual).** En Agente → «📍 Recorrido de mercado», Administración sube un PDF (máx. 25 MB, al Space privado en `agente-recorridos/`) con los anunciantes vistos en otras pantallas. El agente propone la redacción del correo (`MENSAJE_RECORRIDO` en `lib/agente.js`, editable antes de enviar). **Nunca sale solo:** «Enviarme una prueba» va sólo a los administradores 🛡️; «Enviar al equipo comercial» va a quien tenga la casilla 📍 Recorridos (aunque tenga pausado el resumen diario), un correo por persona con el PDF adjunto (Resend lo descarga de una URL firmada de 1 h). Un recorrido ya enviado pide confirmación para reenviarse. Historial en `veo_agente_recorridos` (`db/migraciones/20261217_agente_recorridos.sql`). Rutas: `/api/agente/recorridos` (GET lista, POST alta), `/firma`, `/:id/enviar`, `/:id/pdf`, DELETE `/:id`; sólo Admin/DG.
 
 **Otras formas de dispararlo:**
 
