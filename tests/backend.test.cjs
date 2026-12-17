@@ -32,7 +32,7 @@ function applyFilters(rows, params) {
   }
   const limit = params.get('limit'); return limit ? rows.slice(0, +limit) : rows;
 }
-const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
+const json = (status, body) => ({ ok: status < 400, status, json: async () => body, arrayBuffer: async () => Buffer.from('JPEG-FALSO') });
 global.fetch = async (url, opts = {}) => {
   const u = new URL(url); const method = opts.method || 'GET';
   if (u.pathname.startsWith('/storage/v1/')) {
@@ -1687,9 +1687,31 @@ test('agente · recorrido de mercado: ordena el texto del PDF por ubicación y c
   assert.deepEqual(ag.inventarioRecorrido(txt).ubicaciones, inv.ubicaciones, 'el texto ordenado (editable) se vuelve a leer igual');
   assert.equal(ag.inventarioRecorrido('Notas sueltas del recorrido sin formato').ubicaciones.length, 0, 'sin formato: va como texto');
 });
-test('agente · recorrido de mercado: prueba sólo al administrador, envío manual a la casilla «Recorridos», sin duplicar', async () => {
+test('agente · recorrido de mercado: lee también el formato numerado («12 anuncios» y «1. Marca»)', () => {
+  const ag = require('../lib/agente.js');
+  const inv = ag.inventarioRecorrido(`01 Garza Sada y 2 de Abril
+3 anuncios
+1. Innvictus
+2. Morena
+3. Geely
+La duración de los clips es de 10
+segundos
+02 Constitución y Padre
+Mier
+2 anuncios
+1. Capital One
+2. Innvictus`);
+  assert.deepEqual(inv.ubicaciones.map(u => [u.num, u.nombre, u.total, u.anunciantes]), [['01', 'Garza Sada y 2 de Abril', 3, ['Innvictus', 'Morena', 'Geely']], ['02', 'Constitución y Padre Mier', 2, ['Capital One', 'Innvictus']]]);
+  assert.deepEqual(inv.top.map(t => [t.nombre, t.n]), [['Innvictus', 2]]);
+  assert.equal(inv.ranking.find(r => r.nombre === 'Morena').institucional, true);
+  assert.equal(inv.ranking.find(r => r.nombre === 'Geely').institucional, false);
+});
+test('agente · recorrido de mercado: el PDF va tal cual (páginas en línea), prueba sólo al administrador, destinatarios elegidos', async () => {
   resetDb();
-  const { enviados, restaurar } = agenteFalso({ appDest: [DEST('admin@veo.mx', { aviso_admin: true, nombre: 'Oscar' }), DEST('ventas1@veo.mx', { recorridos: true, activo: false, nombre: 'Laura' }), DEST('ventas2@veo.mx', { recorridos: true }), DEST('otro@veo.mx')] });
+  const appDest = [DEST('admin@veo.mx', { aviso_admin: true, nombre: 'Oscar' }), DEST('ventas1@veo.mx', { nombre: 'Laura', activo: false }), DEST('ventas2@veo.mx'), DEST('otro@veo.mx')];
+  const { enviados, restaurar } = agenteFalso({ appDest });
+  db.veo_agente_destinatarios = appDest.map((d, i) => ({ id: i + 1, recorridos: false, ...d }));
+  db.veo_agente_destinatarios[3].recorridos = true; // selección anterior: se ajusta a la nueva
   const prevEnv = { ...process.env };
   Object.assign(process.env, { RESEND_API_KEY: 're_prueba', VEO_AGENTE_PARA: 'x@veo.mx' });
   try {
@@ -1697,42 +1719,51 @@ test('agente · recorrido de mercado: prueba sólo al administrador, envío manu
     assert.equal((await call('GET', 'agente/recorridos', { cookie: (await loginAs('beto')).cookie })).status, 403, 'sólo Admin/DG');
     await addUser('ana', 'admin');
     const a = await loginAs('ana'), o = { cookie: a.cookie, csrf: a.csrf };
-    const g = await call('GET', 'agente/recorridos', o);
-    assert.equal(g.status, 200); assert.match(g.data.mensaje_sugerido, /compartiremos de forma continua/);
-    assert.equal((await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'fotos.zip', size_bytes: 10 } })).status, 400, 'sólo PDF');
-    assert.equal((await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'r.pdf', size_bytes: 30 * 1024 * 1024 } })).status, 400, 'máx. 25 MB');
-    const f = await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'Recorrido Constitución.pdf', size_bytes: 1234 } });
-    assert.equal(f.status, 200); assert.match(f.data.storage_path, /^agente-recorridos\/[0-9a-f-]{36}\.pdf$/);
-    assert.equal((await call('POST', 'agente/recorridos', { ...o, body: { storage_path: '../otro/x.pdf' } })).status, 400);
-    const c = await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f.data.storage_path, original_filename: 'Recorrido Constitución.pdf' } });
+    assert.equal((await call('GET', 'agente/recorridos', o)).status, 200);
+    assert.equal((await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'fotos.zip', size_bytes: 10, paginas: 1 } })).status, 400, 'sólo PDF');
+    assert.equal((await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'r.pdf', size_bytes: 30 * 1024 * 1024, paginas: 1 } })).status, 400, 'máx. 25 MB');
+    assert.equal((await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'r.pdf', size_bytes: 10, paginas: 13 } })).status, 400, 'máx. 12 páginas');
+    const f = await call('POST', 'agente/recorridos/firma', { ...o, body: { original_filename: 'Recorrido.pdf', size_bytes: 1234, paginas: 2 } });
+    assert.equal(f.status, 200); assert.match(f.data.pdf.storage_path, /^agente-recorridos\/[0-9a-f-]{36}\.pdf$/);
+    const pags = f.data.paginas.map(x => x.storage_path); assert.deepEqual(pags.map(x => x.slice(-7)), ['-p1.jpg', '-p2.jpg']);
+    assert.equal((await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f.data.pdf.storage_path, paginas: ['agente-recorridos/otro-p1.jpg'] } })).status, 400, 'páginas de otro archivo');
+    const c = await call('POST', 'agente/recorridos', { ...o, body: { storage_path: f.data.pdf.storage_path, original_filename: 'Recorrido.pdf', paginas: pags, texto: TEXTO_PDF } });
     assert.equal(c.status, 200, JSON.stringify(c.data));
-    assert.equal(enviados.length, 0, 'subir el PDF no manda nada');
-    const msg = g.data.mensaje_sugerido;
-    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba', mensaje: msg } })).status, 400, 'sin contenido no se manda');
-    const t = await call('POST', 'agente/recorridos/texto', { ...o, body: { texto: TEXTO_PDF } });
-    assert.equal(t.status, 200); assert.equal(t.data.ubicaciones, 3); assert.equal(t.data.anuncios, 13);
-    const p = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba', corredor: 'Constitución', mensaje: msg, contenido: t.data.contenido } });
+    assert.match(db.veo_agente_recorridos[0].contenido, /^Publicidad exterior/);
+    assert.equal(enviados.length, 0, 'cargar el PDF no manda nada');
+    const p = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba' } });
     assert.equal(p.status, 200, JSON.stringify(p.data));
     assert.deepEqual(enviados.map(e => e.body.to[0]), ['admin@veo.mx'], 'la prueba sólo le llega al administrador');
-    assert.equal(enviados[0].body.subject, 'Recorrido de Mercado');
-    assert.deepEqual(enviados[0].body.attachments.map(x => x.filename), ['logo-veo.png'], 'sin PDF adjunto: el contenido va en el cuerpo');
-    const h = enviados[0].body.html;
-    assert.match(h, /Correo de prueba/); assert.match(h, /Corredores recorridos: Constitución/);
-    assert.match(h, /Garza Sada y 2 de Abril/); assert.match(h, /Leones Hospital EMME/); assert.match(h, /Oriental Wok <b[^>]*>×2/);
-    assert.match(h, /Mayor presencia/); assert.match(enviados[0].body.text, /DIF Nuevo León ×3/);
+    const m = enviados[0].body;
+    assert.equal(m.subject, 'Recorrido de Mercado');
+    assert.deepEqual(m.attachments.map(x => [x.filename, x.content_id, x.disposition]), [['recorrido-p1.jpg', 'recorrido-p1', 'inline'], ['recorrido-p2.jpg', 'recorrido-p2', 'inline']], 'sólo las páginas, en línea: sin PDF adjunto');
+    assert.ok(m.html.indexOf('cid:recorrido-p2') < m.html.indexOf('Recomendación y análisis del agente'), 'primero el PDF tal cual; al final el agente');
+    assert.match(m.html, /Correo de prueba/); assert.match(m.html, /Por dónde empezar/); assert.match(m.html, /Oriental Wok/);
+    assert.match(m.html, /Gobierno, partidos e instituciones \(\d+\):<\/b> DIF Nuevo León/);
     assert.equal(db.veo_agente_recorridos[0].enviado_at, undefined, 'la prueba no cuenta como envío');
     enviados.length = 0;
-    const e = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo' } });
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', para: [] } })).status, 400, 'sin destinatarios');
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', para: ['nadie@veo.mx'] } })).status, 400, 'sólo de la lista');
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', para: [], otros: 'malo@' } })).status, 400, 'otros correos válidos');
+    const e = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', para: ['ventas1@veo.mx', 'ventas2@veo.mx'], otros: 'gerente@externo.mx' } });
     assert.equal(e.status, 200, JSON.stringify(e.data));
-    assert.deepEqual(enviados.map(x => x.body.to[0]), ['ventas1@veo.mx', 'ventas2@veo.mx'], 'a quien tiene «Recorridos», aunque tenga pausado el diario');
+    assert.deepEqual(enviados.map(x => x.body.to[0]), ['ventas1@veo.mx', 'ventas2@veo.mx', 'gerente@externo.mx'], 'los que eligió el administrador (aunque tengan pausado el diario)');
     assert.ok(enviados.every(x => x.body.subject === 'Recorrido de Mercado' && !/Correo de prueba/.test(x.body.html) && x.init.headers['Idempotency-Key'].startsWith(`veo-recorrido/${c.data.id}/1/`)));
-    assert.match(enviados[0].body.html, /¡Hola, Laura!/); assert.match(enviados[0].body.text, /compartiremos de forma continua/);
+    assert.deepEqual(db.veo_agente_destinatarios.map(d => d.recorridos), [false, true, true, false], 'se recuerda la selección');
     assert.ok(db.veo_agente_recorridos[0].enviado_at); assert.equal(db.veo_agente_recorridos[0].envios, 1);
-    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo' } })).status, 409, 'no se reenvía por accidente');
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', para: ['ventas2@veo.mx'] } })).status, 409, 'no se reenvía por accidente');
     enviados.length = 0;
-    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', reenviar: true } })).status, 200);
-    assert.equal(enviados.length, 2); assert.ok(enviados[0].init.headers['Idempotency-Key'].includes('/2/'));
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo', para: ['ventas2@veo.mx'], reenviar: true } })).status, 200);
+    assert.equal(enviados.length, 1); assert.ok(enviados[0].init.headers['Idempotency-Key'].includes('/2/'));
     assert.equal((await call('DELETE', `agente/recorridos/${c.data.id}`, o)).status, 200);
     assert.equal(db.veo_agente_recorridos.length, 0);
   } finally { restaurar(); for (const k of ['RESEND_API_KEY', 'VEO_AGENTE_PARA']) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k]; }
+});
+test('agente · prueba del correo diario: si el destinatario no tiene ninguna sección, avisa en vez de mandarlo en blanco', async () => {
+  const { ag, enviados, restaurar } = agenteFalso({ appDest: [DEST('vacio@veo.mx', { ver_alertas: false, ver_cierre: false, ver_hoy: false, ver_estatus: false, ver_crm: false, ver_predios: false })] });
+  const prev = process.env.RESEND_API_KEY; process.env.RESEND_API_KEY = 're_prueba';
+  try {
+    await assert.rejects(ag.diario({ solo: 'vacio@veo.mx' }), /no tiene ninguna sección marcada/);
+    assert.equal(enviados.length, 0);
+  } finally { restaurar(); if (prev === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = prev; }
 });

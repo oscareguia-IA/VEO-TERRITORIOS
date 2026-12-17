@@ -256,6 +256,7 @@ async function ensureAgenteTabla(){
    corredor text not null default '',
    mensaje text not null default '',
    contenido text not null default '',
+   paginas text not null default '[]',
    storage_path text not null unique,
    original_filename text not null,
    size_bytes bigint,
@@ -265,6 +266,7 @@ async function ensureAgenteTabla(){
    enviado_at timestamptz,
    enviado_a text)`);
  await pgrest.raw(`alter table veo_agente_recorridos add column if not exists contenido text not null default ''`);
+ await pgrest.raw(`alter table veo_agente_recorridos add column if not exists paginas text not null default '[]'`);
  agenteTablaLista=true;
 }
 // Columnas de "On Hold" y "Cancelado" en veo_predios (se agregan solas, idempotente).
@@ -436,47 +438,68 @@ async function handle(req,res){
   }
   ensure(false,'Ruta no permitida.',404);
  }
- // Recorridos de mercado: Administración sube el PDF; el navegador extrae su texto, el agente lo ordena (/texto)
- // y lo manda COMO CUERPO del correo (sin adjunto) SÓLO cuando se presiona enviar
- // (prueba → administradores del agente; equipo → casilla «📍 Recorridos»). Sólo Admin/DG. Ver lib/agente.js.
+ // Recorridos de mercado (envío MANUAL, aparte del correo diario de las 8:00). El navegador convierte cada página
+ // del PDF en imagen JPEG y extrae su texto; aquí se suben (URL firmadas), se guardan y se mandan: las páginas van
+ // en línea en el cuerpo del correo (se ve igual que el PDF) y al final la recomendación y el análisis del agente.
+ // prueba → administradores del agente; envío → los destinatarios que elige el administrador. Sólo Admin/DG.
  if(parts[0]==='agente'&&parts[1]==='recorridos'){
   ensure(isAdm(me),'Sólo Administración y DG comparten recorridos.',403);
   await ensureAgenteTabla();
-  const MAX_PDF=25*1024*1024;
-  if(parts.length===2&&method==='GET')return {recorridos:await list('veo_agente_recorridos',{order:'id.desc',limit:30}),mensaje_sugerido:agente.MENSAJE_RECORRIDO};
+  const MAX_PDF=25*1024*1024,MAX_PAG=12,MAX_IMG=4*1024*1024;
+  const RX_REC=/^agente-recorridos\/([0-9a-f-]{36})(?:\.pdf|-p(\d{1,2})\.jpg)$/;
+  if(parts.length===2&&method==='GET')return {recorridos:await list('veo_agente_recorridos',{order:'id.desc',limit:30})};
   if(parts[2]==='texto'&&method==='POST'){
    const crudo=String(b.texto||'').slice(0,200000);const inv=agente.inventarioRecorrido(crudo);
-   return {contenido:agente.textoInventario(inv,crudo).slice(0,60000),ubicaciones:inv.ubicaciones.length,anuncios:inv.anuncios||0,distintos:inv.distintos||0};
+   return {ubicaciones:inv.ubicaciones.length,anuncios:inv.anuncios||0,distintos:inv.distintos||0};
   }
+  // Firma: una URL para el PDF (respaldo) y una por página (imagen JPEG).
   if(parts[2]==='firma'&&method==='POST'){
    const name=cleanText(b.original_filename,160)||'recorrido.pdf';ensure(/\.pdf$/i.test(name),'Sólo se aceptan archivos PDF.');
    ensure(Number.isSafeInteger(b.size_bytes)&&b.size_bytes>0&&b.size_bytes<=MAX_PDF,'El PDF debe pesar máximo 25 MB.');
-   const path=`agente-recorridos/${crypto.randomUUID()}.pdf`;return {url:await files.uploadUrl(path),storage_path:path};
+   const n=+b.paginas;ensure(Number.isInteger(n)&&n>=1&&n<=MAX_PAG,`El PDF debe tener de 1 a ${MAX_PAG} páginas.`);
+   const id=crypto.randomUUID(),base=`agente-recorridos/${id}`;
+   return {pdf:{url:await files.uploadUrl(base+'.pdf'),storage_path:base+'.pdf'},paginas:await Promise.all(Array.from({length:n},async(_,i)=>({url:await files.uploadUrl(`${base}-p${i+1}.jpg`),storage_path:`${base}-p${i+1}.jpg`})))};
   }
   if(parts.length===2&&method==='POST'){
-   ensure(typeof b.storage_path==='string'&&/^agente-recorridos\/[0-9a-f-]{36}\.pdf$/.test(b.storage_path),'Archivo inválido.');
+   const m=RX_REC.exec(String(b.storage_path||''));ensure(m&&!m[2],'Archivo inválido.');
+   const pags=Array.isArray(b.paginas)?b.paginas.map(String):[];
+   ensure(pags.length>=1&&pags.length<=MAX_PAG&&pags.every((x,i)=>x===`agente-recorridos/${m[1]}-p${i+1}.jpg`),'Faltan las páginas del PDF.');
    const size=await files.size(b.storage_path);ensure(size>0&&size<=MAX_PDF,'No se localizó el PDF cargado o supera 25 MB.');
-   const created=await add('veo_agente_recorridos',{storage_path:b.storage_path,original_filename:cleanText(b.original_filename,160)||'recorrido.pdf',size_bytes:size,subido_por:me.display_name||'',corredor:cleanText(b.corredor,160)||'',mensaje:String(b.mensaje||'').slice(0,6000),contenido:String(b.contenido||'').slice(0,60000)});
-   await audit(me,null,'agente',`Subió el recorrido de mercado ${cleanText(b.original_filename,160)}`);return {ok:true,id:created.id};
+   for(const x of pags){const t=await files.size(x);ensure(t>0&&t<=MAX_IMG,'No se localizó una de las páginas del PDF.')}
+   const crudo=String(b.texto||'').slice(0,200000);const contenido=agente.textoInventario(agente.inventarioRecorrido(crudo),crudo).slice(0,60000);
+   const created=await add('veo_agente_recorridos',{storage_path:b.storage_path,original_filename:cleanText(b.original_filename,160)||'recorrido.pdf',size_bytes:size,subido_por:me.display_name||'',contenido,paginas:JSON.stringify(pags)});
+   await audit(me,null,'agente',`Cargó el recorrido de mercado ${cleanText(b.original_filename,160)}`);return {ok:true,id:created.id};
   }
   if(parts[2]&&/^\d+$/.test(parts[2])){
    const rec=await one('veo_agente_recorridos',{id:`eq.${+parts[2]}`});ensure(rec,'Recorrido inexistente.',404);
    if(parts[3]==='pdf'&&method==='GET')return {url:await files.downloadUrl(rec.storage_path,600)};
    if(parts[3]==='enviar'&&method==='POST'){
-    const prueba=b.modo!=='equipo';
-    const upd={};if(b.corredor!==undefined)upd.corredor=cleanText(b.corredor,160)||'';if(b.mensaje!==undefined)upd.mensaje=String(b.mensaje||'').slice(0,6000);if(b.contenido!==undefined)upd.contenido=String(b.contenido||'').slice(0,60000);
-    if(Object.keys(upd).length){await patch('veo_agente_recorridos',rec.id,upd);Object.assign(rec,upd)}
-    ensure(String(rec.mensaje||'').trim().length>=20,'Escribe el mensaje para el equipo comercial.');
-    ensure(String(rec.contenido||'').trim().length>=20,'Falta el contenido del recorrido (el texto del PDF).');
-    ensure(prueba||!rec.enviado_at||b.reenviar===true,'Este recorrido ya se envió al equipo comercial.',409);
-    const r=await agente.enviarRecorrido({corredor:rec.corredor,mensaje:rec.mensaje,contenido:rec.contenido,archivo:rec.original_filename,prueba,idemBase:`veo-recorrido/${rec.id}/${(rec.envios||0)+1}`});
+    const prueba=b.modo!=='equipo';let para=[];
+    if(!prueba){
+     // Destinatarios elegidos en el momento: de la lista del agente y/o correos escritos a mano. La selección se
+     // recuerda (columna recorridos) para proponerla la próxima vez. No toca nada del correo diario.
+     const dest=await list('veo_agente_destinatarios',{order:'id.asc'});const porEmail=new Map(dest.map(d=>[String(d.email).toLowerCase(),d]));
+     const elegidos=[...new Set((Array.isArray(b.para)?b.para:[]).map(x=>String(x).trim().toLowerCase()))];
+     ensure(elegidos.every(e=>porEmail.has(e)),'Uno de los destinatarios elegidos ya no está en la lista.');
+     const otros=[...new Set(String(b.otros||'').split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(Boolean))];
+     ensure(otros.every(e=>EMAIL_RX.test(e)&&e.length<=200),'Revisa los correos escritos a mano: alguno no es válido.');
+     para=[...new Set([...elegidos,...otros])].map(e=>({email:e,nombre:porEmail.get(e)?.nombre||''}));
+     ensure(para.length>=1&&para.length<=40,'Elige de 1 a 40 destinatarios.');
+     ensure(!rec.enviado_at||b.reenviar===true,'Este recorrido ya se envió.',409);
+     for(const d of dest){const v=elegidos.includes(String(d.email).toLowerCase());if(!!d.recorridos!==v)await patch('veo_agente_destinatarios',d.id,{recorridos:v})}
+    }
+    let pags=[];try{pags=JSON.parse(rec.paginas||'[]')}catch(_){}
+    ensure(pags.length,'Este recorrido no tiene páginas: vuelve a cargar el PDF.');
+    const imgs=[];for(const x of pags){const r=await fetch(await files.downloadUrl(x,300),{signal:AbortSignal.timeout(20000)});ensure(r.ok,'No se pudo leer una página del recorrido.',502);imgs.push(Buffer.from(await r.arrayBuffer()))}
+    const r=await agente.enviarRecorrido({para,contenido:rec.contenido,archivo:rec.original_filename,paginas:imgs,prueba,idemBase:`veo-recorrido/${rec.id}/${(rec.envios||0)+1}`});
     if(!prueba&&r.enviados.length)await patch('veo_agente_recorridos',rec.id,{envios:(rec.envios||0)+1,enviado_at:new Date().toISOString(),enviado_a:r.enviados.join(', ')});
     await audit(me,null,'agente',`${prueba?'Prueba del':'Envió el'} recorrido de mercado «${rec.original_filename}» a ${r.enviados.length} destinatario(s)${r.fallidos.length?` · ${r.fallidos.length} fallido(s)`:''}`);
     ensure(r.enviados.length,'No se pudo enviar: '+(r.fallidos[0]?.error||'error de Resend'),502);
     return {ok:true,prueba,...r};
    }
    if(parts.length===3&&method==='DELETE'){
-    await files.remove(rec.storage_path);await rest('veo_agente_recorridos',{query:{id:`eq.${rec.id}`},method:'DELETE'});
+    let pags=[];try{pags=JSON.parse(rec.paginas||'[]')}catch(_){}
+    for(const x of [rec.storage_path,...pags])await files.remove(x);await rest('veo_agente_recorridos',{query:{id:`eq.${rec.id}`},method:'DELETE'});
     await audit(me,null,'agente',`Eliminó el recorrido de mercado ${rec.original_filename}`);return {ok:true};
    }
   }

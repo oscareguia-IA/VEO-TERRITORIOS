@@ -40,6 +40,7 @@ for await (const file of walk(OUT)) {
   const pj = join('node_modules', 'pdfjs-dist', 'legacy', 'build');
   // Se sirven como .js (MIME de JavaScript garantizado en Vercel) aunque son módulos ES.
   for (const f of ['pdf.min', 'pdf.worker.min']) await cp(join(pj, f + '.mjs'), join(OUT, 'assets', 'vendor', 'pdfjs', f + '.js'));
+  await cp(join('node_modules', 'pdfjs-dist', 'standard_fonts'), join(OUT, 'assets', 'vendor', 'pdfjs', 'standard_fonts'), { recursive: true }); // fuentes base para dibujar las páginas
   console.log('pdf.js copiado a dist/assets/vendor/pdfjs');
 }
 console.log(`Minificado: ${(before / 1024).toFixed(0)} KB → ${(after / 1024).toFixed(0)} KB`);
