@@ -467,9 +467,14 @@ async function recPreparar(input){const f=input.files&&input.files[0];const R=st
  catch(e){recEstado('⚠ No pude preparar el PDF: '+e.message+'.','is-warn')}}
 // Sube el PDF (respaldo) y las imágenes de sus páginas una sola vez; regresa el id del recorrido.
 async function recSubir(){const L=state.rec?.listo;if(!L)throw Error('Primero carga el PDF del recorrido.');if(L.id)return L.id;
+ try{return await recSubir0(L)}catch(e){recEstado('⚠ '+e.message,'is-warn');throw e}}
+// El almacenamiento (DigitalOcean Spaces) sólo acepta cargas directas desde el dominio oficial (CORS): desde otro
+// dominio el navegador bloquea la subida con un error genérico; aquí se explica y se indica a dónde entrar.
+const REC_DOMINIO='veocrm.vercel.app';
+async function recSubir0(L){
  recEstado('Subiendo el recorrido…');
  const s=await api('/api/agente/recorridos/firma',{method:'POST',body:JSON.stringify({original_filename:L.name,size_bytes:L.file.size,paginas:L.imgs.length})});
- const put=async(u,body,type)=>{const r=await fetch(u,{method:'PUT',headers:{'Content-Type':type},body});if(!r.ok)throw Error('No se pudo subir el recorrido ('+r.status+').')};
+ const put=async(u,body,type)=>{let r;try{r=await fetch(u,{method:'PUT',headers:{'Content-Type':type},body})}catch(e){throw Error(location.hostname!==REC_DOMINIO?`No se pudo subir el PDF desde ${location.hostname}: el almacenamiento sólo acepta cargas desde https://${REC_DOMINIO}. Entra por esa dirección y vuelve a intentarlo.`:'No se pudo subir el PDF (sin conexión con el almacenamiento). Vuelve a intentarlo.')}if(!r.ok)throw Error('No se pudo subir el recorrido ('+r.status+').')};
  await put(s.pdf.url,L.file,'application/pdf');for(let i=0;i<L.imgs.length;i++)await put(s.paginas[i].url,L.imgs[i],'image/jpeg');
  const c=await api('/api/agente/recorridos',{method:'POST',body:JSON.stringify({storage_path:s.pdf.storage_path,original_filename:L.name,paginas:s.paginas.map(x=>x.storage_path),texto:L.texto,fecha:String(document.getElementById('rec-fecha')?.value||'')})});
  L.id=c.id;const f=String(document.getElementById('rec-fecha')?.value||recHoy());state.rec.dia=f;state.rec.mes=f.slice(0,7);return c.id}
