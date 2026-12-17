@@ -1653,6 +1653,40 @@ test('vnnox: arma brillo, player y procesador por pantalla con caché y sólo ru
 });
 
 // ── Recorrido de mercado: PDF compartido MANUALMENTE con el equipo comercial ──
+// Texto tal como lo entrega pdf.js (renglones partidos, pie de página, lista del mapa sin conteos).
+const TEXTO_PDF = `Publicidad exterior | Ubicación de panorámicos
+3 ubicaciones • 13 anuncios observados • 2 corredores viales
+LEVANTAMIENTO DE PUBLICIDAD EXTERIOR • MONTERREY, N.L. DICIEMBRE 2026 / 01
+01 Garza Sada y 2 de Abril
+02 Gonzalitos frente al Hospital
+Universitario
+1
+2
+LEVANTAMIENTO DE PUBLICIDAD EXTERIOR • MONTERREY, N.L. DICIEMBRE 2026 / 02
+01 Garza Sada y 2 de Abril (4)
+Innvictus • 11:11 Fitness • DIF Nuevo
+León • Benavides
+02 Gonzalitos frente al Hospital
+Universitario (4)
+Oriental Wok • DIF Nuevo León •
+Oriental Wok • 180 Stores
+10 Leones Hospital EMME (5)
+MC Héctor García • DIF Nuevo León • Sam’s
+Club • Cumplimos NL • Morena`;
+test('agente · recorrido de mercado: ordena el texto del PDF por ubicación y cuenta a los que más se repiten', () => {
+  const ag = require('../lib/agente.js');
+  const inv = ag.inventarioRecorrido(TEXTO_PDF);
+  assert.equal(inv.titulo, 'Publicidad exterior | Ubicación de panorámicos'); assert.equal(inv.periodo, 'Diciembre 2026');
+  assert.deepEqual(inv.ubicaciones.map(u => [u.num, u.nombre, u.total, u.anunciantes.length]), [['01', 'Garza Sada y 2 de Abril', 4, 4], ['02', 'Gonzalitos frente al Hospital Universitario', 4, 4], ['10', 'Leones Hospital EMME', 5, 5]]);
+  assert.deepEqual(inv.ubicaciones[0].anunciantes, ['Innvictus', '11:11 Fitness', 'DIF Nuevo León', 'Benavides']);
+  assert.ok(inv.ubicaciones[1].anunciantes.includes('180 Stores')); assert.ok(inv.ubicaciones[2].anunciantes.includes('Sam’s Club'));
+  assert.deepEqual(inv.top.map(t => [t.nombre, t.n]), [['DIF Nuevo León', 3], ['Oriental Wok', 2]]);
+  assert.equal(inv.anuncios, 13); assert.equal(inv.distintos, 10);
+  const txt = ag.textoInventario(inv, TEXTO_PDF);
+  assert.match(txt, /^Publicidad exterior.*\n3 ubicaciones • 13 anuncios observados • 2 corredores viales · Diciembre 2026\n\n01 Garza Sada y 2 de Abril \(4\)\nInnvictus • 11:11 Fitness/);
+  assert.deepEqual(ag.inventarioRecorrido(txt).ubicaciones, inv.ubicaciones, 'el texto ordenado (editable) se vuelve a leer igual');
+  assert.equal(ag.inventarioRecorrido('Notas sueltas del recorrido sin formato').ubicaciones.length, 0, 'sin formato: va como texto');
+});
 test('agente · recorrido de mercado: prueba sólo al administrador, envío manual a la casilla «Recorridos», sin duplicar', async () => {
   resetDb();
   const { enviados, restaurar } = agenteFalso({ appDest: [DEST('admin@veo.mx', { aviso_admin: true, nombre: 'Oscar' }), DEST('ventas1@veo.mx', { recorridos: true, activo: false, nombre: 'Laura' }), DEST('ventas2@veo.mx', { recorridos: true }), DEST('otro@veo.mx')] });
@@ -1674,19 +1708,24 @@ test('agente · recorrido de mercado: prueba sólo al administrador, envío manu
     assert.equal(c.status, 200, JSON.stringify(c.data));
     assert.equal(enviados.length, 0, 'subir el PDF no manda nada');
     const msg = g.data.mensaje_sugerido;
-    const p = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba', corredor: 'Constitución', mensaje: msg } });
+    assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba', mensaje: msg } })).status, 400, 'sin contenido no se manda');
+    const t = await call('POST', 'agente/recorridos/texto', { ...o, body: { texto: TEXTO_PDF } });
+    assert.equal(t.status, 200); assert.equal(t.data.ubicaciones, 3); assert.equal(t.data.anuncios, 13);
+    const p = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'prueba', corredor: 'Constitución', mensaje: msg, contenido: t.data.contenido } });
     assert.equal(p.status, 200, JSON.stringify(p.data));
     assert.deepEqual(enviados.map(e => e.body.to[0]), ['admin@veo.mx'], 'la prueba sólo le llega al administrador');
-    assert.match(enviados[0].body.subject, /^\[PRUEBA\] .*Recorrido de mercado: Constitución/);
-    const pdf = enviados[0].body.attachments.find(x => x.content_type === 'application/pdf');
-    assert.equal(pdf.filename, 'Recorrido Constitución.pdf'); assert.ok(pdf.path, 'Resend descarga el PDF de la URL firmada');
-    assert.match(enviados[0].body.html, /Correo de prueba/); assert.match(enviados[0].body.html, /Corredores recorridos: Constitución/);
+    assert.equal(enviados[0].body.subject, 'Recorrido de Mercado');
+    assert.deepEqual(enviados[0].body.attachments.map(x => x.filename), ['logo-veo.png'], 'sin PDF adjunto: el contenido va en el cuerpo');
+    const h = enviados[0].body.html;
+    assert.match(h, /Correo de prueba/); assert.match(h, /Corredores recorridos: Constitución/);
+    assert.match(h, /Garza Sada y 2 de Abril/); assert.match(h, /Leones Hospital EMME/); assert.match(h, /Oriental Wok <b[^>]*>×2/);
+    assert.match(h, /Mayor presencia/); assert.match(enviados[0].body.text, /DIF Nuevo León ×3/);
     assert.equal(db.veo_agente_recorridos[0].enviado_at, undefined, 'la prueba no cuenta como envío');
     enviados.length = 0;
     const e = await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo' } });
     assert.equal(e.status, 200, JSON.stringify(e.data));
     assert.deepEqual(enviados.map(x => x.body.to[0]), ['ventas1@veo.mx', 'ventas2@veo.mx'], 'a quien tiene «Recorridos», aunque tenga pausado el diario');
-    assert.ok(enviados.every(x => !/PRUEBA/.test(x.body.subject) && x.init.headers['Idempotency-Key'].startsWith(`veo-recorrido/${c.data.id}/1/`)));
+    assert.ok(enviados.every(x => x.body.subject === 'Recorrido de Mercado' && !/Correo de prueba/.test(x.body.html) && x.init.headers['Idempotency-Key'].startsWith(`veo-recorrido/${c.data.id}/1/`)));
     assert.match(enviados[0].body.html, /¡Hola, Laura!/); assert.match(enviados[0].body.text, /compartiremos de forma continua/);
     assert.ok(db.veo_agente_recorridos[0].enviado_at); assert.equal(db.veo_agente_recorridos[0].envios, 1);
     assert.equal((await call('POST', `agente/recorridos/${c.data.id}/enviar`, { ...o, body: { modo: 'equipo' } })).status, 409, 'no se reenvía por accidente');

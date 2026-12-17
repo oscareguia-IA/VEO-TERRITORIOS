@@ -1820,3 +1820,6 @@ img.rs-missing{visibility:hidden}
 .ag-rec-row b{display:block;font-size:12.5px;color:#e3efff}
 .ag-rec-row small{display:block;font-size:10.5px;color:#85a3be;margin-top:3px;line-height:1.45}
 .ag-rec-row small.ag-rec-ok{color:#70e3b3}.ag-rec-row small.ag-rec-pend{color:#ffd18d}
+.ag-rec-estado{font-size:11.5px;color:#8ca7bd;margin:0 0 8px;line-height:1.5}
+.ag-rec-estado.is-ok{color:#70e3b3}.ag-rec-estado.is-warn{color:#ffd18d}
+#rec-contenido{font-family:'Space Grotesk',ui-monospace,monospace;font-size:12px}
