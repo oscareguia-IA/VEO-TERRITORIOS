@@ -1805,3 +1805,37 @@ test('spaces: el CORS del bucket suma el segundo dominio de la app copiando la r
     assert.equal(puts.length, 1);
   } finally { global.fetch = prev; for (const k of ['SPACES_ACCESS_KEY_ID', 'SPACES_SECRET_ACCESS_KEY', 'SPACES_BUCKET', 'SPACES_REGION', 'SPACES_PREFIX']) delete process.env[k]; }
 });
+
+// ── Estatus para el portal IA VantaMedia ──
+test('portal: semáforo de VEO por pantalla, sin datos de prueba y sin inventar estados', async () => {
+  const { analizar } = require('../lib/estatus-portal.js'), camaras = require('../lib/hikconnect.js').cameraList();
+  const bien = (o = {}) => ({ brillo: 95, player: { estado: 'En Operación', detalle: 'En línea en VNNOX' }, procesador: { estado: 'Sin Alarma', detalle: '91 tarjetas receptoras OK · temp. máx. 57 °C' }, telemetria: { actualizado: '2026-12-20T19:47:00Z' }, ...o });
+  const tel = o => ({ ...Object.fromEntries(camaras.map(c => [c.id, bien()])), ...o }), A = 'abraham-lincoln-oriente';
+  const x = (telemetria, mas = {}) => analizar({ camaras, telemetria, pauta: null, predios: null, ahora: 0, ...mas })?.unidades[0];
+  let r = x(tel(), { predios: [{ alias: 'AV. RUIZ CORTINES 100' }, { alias: 'Otro sitio' }], pauta: { capacidad: 6480, pantallas: Object.fromEntries(camaras.map(c => [c.navori, { venta: [{ cliente: 'SECRETO', slots: 3240 }], filler: [] }])) } });
+  assert.equal(r.estado, 'verde'); assert.equal(r.pantallas.length, 4); assert.deepEqual(r.sitiosEnOperacion, { total: 2, sinMonitoreo: ['Otro sitio'] });
+  assert.deepEqual([r.pantallas[0].sitio, r.pantallas[0].cara, r.pantallas[0].brillo, r.pantallas[0].temperatura, r.pantallas[0].ocupacionHoy], ['Ruiz Cortines', 'Oriente', 95, 57, 50]);
+  assert.ok(r.pantallas.every(p => p.consumoKw === null), 'los 19 kW de prueba no salen'); assert.doesNotMatch(JSON.stringify(r), /SECRETO|19 kW/);
+  r = x(tel({ [A]: bien({ player: { estado: 'Fuera de línea', detalle: 'Última conexión: ayer' } }) })); assert.equal(r.estado, 'rojo'); assert.equal(r.motivo, 'Abraham Lincoln Oriente, fuera de línea.');
+  for (const [p, e] of [['Falla', 'rojo'], ['Alarma', 'rojo'], ['En riesgo', 'amarillo'], ['Sin conexión', 'amarillo']]) assert.equal(x(tel({ [A]: bien({ procesador: { estado: p } }) })).estado, e, p);
+  assert.equal(x(tel({ [A]: bien({ brillo: 0 }) })).estado, 'amarillo'); assert.equal(x(tel({ [A]: bien({ brillo: null }) })).estado, 'verde');
+  assert.equal(x(tel({ [A]: undefined })).estado, 'amarillo'); assert.equal(x(tel(), { pauta: { pantallas: { RC_ORI: { venta: [], filler: [{ slots: 9 }] } } } }).estado, 'amarillo');
+  assert.equal(x(tel(), { pauta: { pantallas: {} } }).estado, 'verde', 'de madrugada, sin pauta de nadie, no es falla');
+  assert.equal(x(null), undefined); assert.equal(x({}), undefined);
+});
+test('portal: sólo entra la identidad que Vercel firma para ia-vantamedia en producción', async () => {
+  resetDb(); const { generateKeyPairSync, sign } = require('node:crypto'), hik = require('../lib/hikconnect.js'), vn = require('../lib/vnnox.js');
+  const k = generateKeyPairSync('rsa', { modulusLength: 2048 }), otra = generateKeyPairSync('rsa', { modulusLength: 2048 }), b = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const datos = { iss: 'https://oidc.vercel.com/oeguia', aud: 'https://vercel.com/oeguia', owner_id: 'team_Npu3ko6uPTQo0xCrFL59LVWf', project_id: 'prj_lI9vMROwOejURRJ20Hoxs2mydzIZ', environment: 'production', nbf: 1, exp: Date.now() / 1000 + 600 };
+  const tk = (d = {}, llave = k) => { const t = b({ alg: 'RS256', kid: 'uno' }) + '.' + b({ ...datos, ...d }); return 'Bearer ' + t + '.' + sign('RSA-SHA256', Buffer.from(t), llave.privateKey).toString('base64url'); };
+  const real = global.fetch, tele = vn.telemetria;
+  global.fetch = async (u, o) => String(u).startsWith(datos.iss) ? { ok: true, json: async () => ({ keys: [{ ...k.publicKey.export({ format: 'jwk' }), kid: 'uno' }] }) } : real(u, o);
+  try {
+    const pide = a => call('GET', 'agente/portal', { extra: a ? { authorization: a } : {} });
+    for (const a of ['', 'Bearer x', tk({ environment: 'development' }), tk({ project_id: 'prj_otro' }), tk({ exp: 5 }), tk({}, otra)]) assert.equal((await pide(a)).status, 401);
+    assert.equal((await pide(tk())).status, 503, 'sin lectura de VNNOX no se reporta nada');
+    vn.telemetria = async () => Object.fromEntries(hik.cameraList().map(c => [c.id, { brillo: 90, player: { estado: 'En Operación' }, procesador: { estado: 'Sin Alarma' } }]));
+    const r = await pide(tk()); assert.equal(r.status, 200); assert.equal((r.data || r.body).unidades[0].estado, 'verde');
+    assert.equal((await call('POST', 'agente/portal', { extra: { authorization: tk() }, body: {} })).status !== 200, true);
+  } finally { global.fetch = real; vn.telemetria = tele; }
+});

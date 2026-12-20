@@ -46,6 +46,8 @@ const navori=require('../lib/navori.js');
 const ventadash=require('../lib/ventadash.js');
 const agente=require('../lib/agente.js');
 const vnnox=require('../lib/vnnox.js');
+const {esPortal}=require('../lib/agente-portal.js');
+const estatusPortal=require('../lib/estatus-portal.js');
 // Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
 // Brillo, player y procesador vienen de VNNOX (lib/vnnox.js) y se piden en paralelo con Navori.
 async function camerasConPauta(){let p=null;const [cams]=await Promise.all([vnnox.conTelemetria(hik.cameraList()),navori.pauta().then(x=>{p=x}).catch(e=>console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120)))]);
@@ -326,6 +328,12 @@ async function handle(req,res){
   const ok=[process.env.CRON_SECRET,process.env.AGENTE_TRIGGER_TOKEN].some(sec=>{const s=String(sec||'').trim();if(s.length<16)return false;const y=Buffer.from('Bearer '+s);return auth.length===y.length&&crypto.timingSafeEqual(auth,y)});
   ensure(ok,'No autorizado.',401);
   if(key==='agente/revision'){await ensureAgenteTabla();return agente.revisionPrevia();}const solo=String(req.query.solo||'').trim();await ensureAgenteTabla();return agente.diario(solo?{solo,adjunto:String(req.query.adjunto||'')==='1'}:{});}
+ // Estatus de las pantallas para el agente del portal IA VantaMedia (lib/estatus-portal.js). Se identifica con su credencial de Vercel; sin sesión de usuario.
+ if(key==='agente/portal'&&method==='GET'){ensure(await esPortal(req),'No autorizado.',401);
+  const opcional=(p,que)=>p.catch(e=>{console.error('VEO portal',que,String(e.message||'').slice(0,120));return null});
+  const [telemetria,pauta,predios]=await Promise.all([vnnox.telemetria(),opcional(navori.pauta(),'pauta'),
+   opcional(ensurePrediosExtra().then(()=>list('veo_predios',{active:'eq.true',phase:'eq.EN_OPERACION'})).then(ps=>ps.filter(p=>!p.cancelled&&!p.on_hold)),'predios')]);
+  const r=estatusPortal.analizar({camaras:hik.cameraList(),telemetria,pauta,predios,ahora:Date.now()});ensure(r,'Sin lectura vigente de las pantallas.',503);return r;}
  // Página de impresión del reporte ejecutivo: datos ya incrustados + reporte.js; la abre el navegador headless (lib/reporte-pdf.js)
  // y ejecuta window.__generar() → VEOReport.pdfBase64(). Autorizada por token (igual que agente/diario), sin sesión de usuario.
  if(key==='reporte-impresion'&&method==='GET'){
