@@ -48,6 +48,7 @@ const agente=require('../lib/agente.js');
 const vnnox=require('../lib/vnnox.js');
 const {esPortal}=require('../lib/agente-portal.js');
 const estatusPortal=require('../lib/estatus-portal.js');
+const crmPortal=require('../lib/crm-portal.js');
 // Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
 // Brillo, player y procesador vienen de VNNOX (lib/vnnox.js) y se piden en paralelo con Navori.
 async function camerasConPauta(){let p=null;const [cams]=await Promise.all([vnnox.conTelemetria(hik.cameraList()),navori.pauta().then(x=>{p=x}).catch(e=>console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120)))]);
@@ -331,9 +332,13 @@ async function handle(req,res){
  // Estatus de las pantallas para el agente del portal IA VantaMedia (lib/estatus-portal.js). Se identifica con su credencial de Vercel; sin sesión de usuario.
  if(key==='agente/portal'&&method==='GET'){ensure(await esPortal(req),'No autorizado.',401);
   const opcional=(p,que)=>p.catch(e=>{console.error('VEO portal',que,String(e.message||'').slice(0,120));return null});
-  const [telemetria,pauta,predios]=await Promise.all([vnnox.telemetria(),opcional(navori.pauta(),'pauta'),
-   opcional(ensurePrediosExtra().then(()=>list('veo_predios',{active:'eq.true',phase:'eq.EN_OPERACION'})).then(ps=>ps.filter(p=>!p.cancelled&&!p.on_hold)),'predios')]);
-  const r=estatusPortal.analizar({camaras:hik.cameraList(),telemetria,pauta,predios,ahora:Date.now()});ensure(r,'Sin lectura vigente de las pantallas.',503);return r;}
+  // Dos unidades: las pantallas en operación («veo») y la expansión, el CRM de predios («expansion»). Si una no se puede leer, va la otra.
+  const ahora=Date.now(),[telemetria,pauta,predios,crm]=await Promise.all([opcional(vnnox.telemetria(),'telemetría'),opcional(navori.pauta(),'pauta'),
+   opcional(ensurePrediosExtra().then(()=>list('veo_predios',{active:'eq.true',phase:'eq.EN_OPERACION'})).then(ps=>ps.filter(p=>!p.cancelled&&!p.on_hold)),'predios'),
+   pgrest.enabled()?opcional(crmPortal.leer(pgrest,ahora),'CRM'):null]);
+  const r=telemetria?estatusPortal.analizar({camaras:hik.cameraList(),telemetria,pauta,predios,ahora}):null;
+  ensure(r||crm,'Sin lectura vigente de las pantallas ni del CRM.',503);
+  return {generado:new Date(ahora).toISOString(),...(r&&{reglas:r.reglas,consumo:r.consumo}),unidades:[...(r?r.unidades:[]),...(crm?[crm]:[])]};}
  // Página de impresión del reporte ejecutivo: datos ya incrustados + reporte.js; la abre el navegador headless (lib/reporte-pdf.js)
  // y ejecuta window.__generar() → VEOReport.pdfBase64(). Autorizada por token (igual que agente/diario), sin sesión de usuario.
  if(key==='reporte-impresion'&&method==='GET'){

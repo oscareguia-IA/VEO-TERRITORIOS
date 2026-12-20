@@ -1823,6 +1823,23 @@ test('portal: semáforo de VEO por pantalla, sin datos de prueba y sin inventar 
   assert.equal(x(tel(), { pauta: { pantallas: {} } }).estado, 'verde', 'de madrugada, sin pauta de nadie, no es falla');
   assert.equal(x(null), undefined); assert.equal(x({}), undefined);
 });
+test('portal: expansión (CRM) — rojo con 5 días sin cambios, fases y noticias sin personas ni motivos', () => {
+  const { analizar, noticia } = require('../lib/crm-portal.js'), D = 864e5, ahora = Date.parse('2026-12-20T18:00:00Z'), hace = d => new Date(ahora - d * D).toISOString();
+  const predios = [{ code: 'P-1', alias: 'Lincoln', phase: 'SEGUIMIENTO', ultimo: hace(1) }, { code: 'P-2', alias: 'Gonzalitos', phase: 'SEGUIMIENTO', on_hold: true, ultimo: hace(30) },
+    { code: 'P-3', alias: 'Sendero', phase: 'CIERRE', ultimo: hace(20) }, { code: 'P-4', alias: 'Ruiz Cortines', phase: 'EN_OPERACION', ultimo: hace(2) }, { code: 'P-5', phase: 'PRIMER_CONTACTO', cancelled: true, ultimo: hace(1) }];
+  const noticias = [{ kind: 'fase', detail: 'Aprobó el avance a CIERRE. Comentario: Juan Pérez cerró trato por $2M', created_at: hace(1), code: 'P-3', alias: 'Sendero' },
+    { kind: 'on_hold', detail: 'Puso el predio en On Hold · Motivo: el dueño Pedro no contesta', created_at: hace(2), code: 'P-2', alias: 'Gonzalitos' },
+    { kind: 'documento', detail: 'Adjuntó memoria_calculo', created_at: hace(3), code: 'P-1', alias: 'Lincoln' }, { kind: 'credenciales', detail: 'x', created_at: hace(3) }];
+  const x = (dias, mas = {}) => analizar({ predios, ultimo: dias == null ? null : hace(dias), noticias, solicitudes: [{ to_phase: 'CIERRE', created_at: hace(3) }], ahora, ...mas });
+  let r = x(1);
+  assert.equal(r.id, 'expansion'); assert.equal(r.estado, 'verde'); assert.equal(r.motivo, 'Último cambio en el CRM ayer.'); assert.equal(r.pipeline, 3); assert.equal(r.operacion, 1);
+  assert.deepEqual(r.fases.map(f => [f.etiqueta, f.predios, f.enPausa, f.estancados, f.solicitudes]), [['Búsqueda / Factibilidad', 0, 0, 0, 0], ['Primer contacto', 0, 0, 0, 0], ['Seguimiento', 2, 1, 0, 0], ['Cierre', 1, 0, 1, 1], ['En operación', 1, 0, 0, 0]]);
+  assert.deepEqual(r.noticias.map(n => n.texto), ['P-3 · Sendero avanzó a Cierre.', 'P-2 · Gonzalitos quedó en pausa.', 'Se adjuntó la memoria de cálculo de P-1 · Lincoln.']);
+  assert.doesNotMatch(JSON.stringify(r), /Juan|Pedro|\$2M|dueño/); assert.match(r.resumen, /Últimas noticias/); assert.match(r.resumen, /1 solicitud de avance espera aprobación; 1 con más de 48 horas/);
+  assert.equal(x(4).estado, 'verde'); assert.equal(x(5).estado, 'rojo'); assert.equal(x(5).motivo, 'Sin cambios en el CRM desde hace 5 días.'); assert.equal(x(null).estado, 'rojo');
+  assert.equal(analizar({ predios: null, ahora }), null, 'sin lectura del CRM no se inventa estado');
+  assert.equal(noticia({ kind: 'solicitud', detail: 'Solicitó avance a SEGUIMIENTO', code: 'P-9', created_at: hace(0) }).texto, 'Se pidió pasar P-9 a Seguimiento.');
+});
 test('portal: sólo entra la identidad que Vercel firma para ia-vantamedia en producción', async () => {
   resetDb(); const { generateKeyPairSync, sign } = require('node:crypto'), hik = require('../lib/hikconnect.js'), vn = require('../lib/vnnox.js');
   const k = generateKeyPairSync('rsa', { modulusLength: 2048 }), otra = generateKeyPairSync('rsa', { modulusLength: 2048 }), b = o => Buffer.from(JSON.stringify(o)).toString('base64url');
