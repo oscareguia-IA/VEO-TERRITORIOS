@@ -193,6 +193,15 @@ function ocupacionHtml(p){
   <div class="camx-ocu-leg"><span><i class="v"></i>Venta ${nf(v)}</span><span><i class="f"></i>Filler ${nf(f)}</span><span><i class="l"></i>Libre ${nf(libre)}</span></div>`;
 }
 // Mientras la vista de cámaras está abierta, la pauta se vuelve a leer cada minuto (sin tocar el video).
+let infoCam=null; // la arma renderOperacion
+// Lectura de VNNOX (brillo, player, procesador y temperatura) cada minuto, la misma que recibe el portal IA VantaMedia.
+async function refreshTelemetria(){
+ if(state.view!=='operacion'||document.visibilityState==='hidden')return;
+ let r;try{r=await api('/api/telemetria')}catch(_){return}
+ if(state.view!=='operacion'||!r?.pantallas)return;
+ for(const c of state.data?.cameras||[]){const t=r.pantallas[c.id];if(!t)continue;c.info={...(c.info||{}),...t};
+  document.querySelectorAll(`[data-cam-info="${CSS.escape(c.id)}"]`).forEach(el=>{if(infoCam)el.outerHTML=infoCam(c)})}
+}
 async function refreshPauta(){
  if(state.view!=='operacion'||document.visibilityState==='hidden')return;
  let r;try{r=await api('/api/pauta')}catch(_){return}
@@ -221,6 +230,7 @@ function renderOperacion(){
   const k=d.consumo||{};const consumo=k.kw!=null||k.kwh_dia!=null?`<b class="camx-ok">${k.kw!=null?E(k.kw)+' kW':''}</b>${k.kwh_dia!=null?`<small>${E(k.kwh_dia)} kWh hoy</small>`:''}`:pend;
   const row=(cls,ico,lbl,val)=>`<div class="camx-f ${cls}"><dt>${ico}${lbl}</dt><dd>${val}</dd></div>`;
   return `<dl class="camx-info" data-cam-info="${E(c.id)}">${d.pauta?row('wide camx-ocupacion',svg('<path d="M3 12a9 9 0 1 0 9-9v9z"/>'),'Ocupación del día · <b>6,480 slots</b>',`<div data-pauta="${E(c.id)}" data-tone="ocupacion">${ocupacionHtml(d.pauta)}</div>`):''}${row('wide camx-venta',svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),'Clientes de pauta vendida · <b>VENTA</b>',clientes)}${row('wide camx-filler',svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>'),'Clientes <b>FILLER</b>',filler)}${row('',svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),'Nivel de brillo de la pantalla',brillo)}${row('',svg('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="m10 9 4 2-4 2z"/><path d="M8 21h8"/>'),'Estado del player',st(d.player))}${row('',svg('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),'Estado del procesador',st(d.procesador))}${row('',svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),'Consumo eléctrico',consumo)}</dl>`};
+ infoCam=infoHtml;
  const tile=(site,c)=>`<article class="camx-cam" data-cam-card="${E(c.id)}">
    <header class="camx-cam-head"><span class="camx-cam-ico">${icoCam}</span><h3>${E(c.view)}</h3><span class="camx-pill" data-cam-status="${E(c.id)}"><i></i><span>Esperando</span></span></header>
    <div class="cam-tile" data-cam="${E(c.id)}" data-quality="sub" data-state="idle">
@@ -289,7 +299,7 @@ function render(){
  if(state.view==='reportes')setTimeout(drawReportPreview,30);
  if(state.view==='agente')setTimeout(loadAgente,20);
  clearInterval(state.pautaTimer);state.pautaTimer=null;
- if(state.view==='operacion'&&canMonitor()){window.VEOCamaras?.mount(root);initCamMap();state.pautaTimer=setInterval(refreshPauta,60000)}
+ if(state.view==='operacion'&&canMonitor()){window.VEOCamaras?.mount(root);initCamMap();state.pautaTimer=setInterval(()=>{refreshPauta();refreshTelemetria()},60000)}
 }
 // Celular: el mapa va arriba y ocupa todo el alto visible entre la barra superior y el menú inferior.
 function fitMobileMap(){

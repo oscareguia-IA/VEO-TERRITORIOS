@@ -545,6 +545,11 @@ async function handle(req,res){
  // Reporte ejecutivo (presentación para dirección): sólo administración, supervisión y legal.
  // Sin datos de contacto del propietario; incluye fotos, calificación, avance y último comentario.
  // Pauta de Navori del día en curso por pantalla (la vista de cámaras la consulta cada minuto).
+ // Brillo, player y procesador de cada pantalla, para que la vista de Operación se actualice cada minuto sin recargar.
+ if(key==='telemetria'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración, Supervisión y Técnico.',403);
+  const cams=await vnnox.conTelemetria(hik.cameraList());
+  return {pantallas:Object.fromEntries(cams.map(c=>{const {brillo=null,player=null,procesador=null,telemetria=null,consumo=null}=c.info||{};return [c.id,{brillo,player,procesador,telemetria,consumo}]}))};
+ }
  if(key==='pauta'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración, Supervisión y Técnico.',403);
   const p=await navori.pauta();if(!p)return {periodo:null,pantallas:{}};
   return {periodo:p.periodo,capacidad:p.capacidad,pantallas:Object.fromEntries(hik.cameraList().map(c=>[c.id,{venta:p.pantallas[c.navori]?.venta||[],filler:p.pantallas[c.navori]?.filler||[]}]))};

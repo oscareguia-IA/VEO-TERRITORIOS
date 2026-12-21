@@ -784,6 +784,29 @@ test('navori: día en curso, sin Default media; VENTA y FILLER por pantalla con 
   } finally { navori._src.db = pgrest; navori._reset(); }
 });
 
+test('telemetría: la vista de Operación relee VNNOX cada minuto (Admin, Supervisión y Técnico)', async () => {
+  const vn = require('../lib/vnnox.js'), prev = { k: process.env.VNNOX_APP_KEY, s: process.env.VNNOX_APP_SECRET }, d0 = { ...vn._deps };
+  let t = Date.parse('2026-12-21T18:00:00Z'), temp = 57, n = 0;
+  process.env.VNNOX_APP_KEY = 'k'; process.env.VNNOX_APP_SECRET = 's'; vn._reset();
+  Object.assign(vn._deps, { now: () => t, dormir: async () => {}, fetch: async url => { n++; return { ok: true, status: 200, json: async () => url.includes('/player/list') ? { rows: [{ sn: '25C23A000004426', onlineStatus: 1 }] }
+    : url.includes('/screen/list') ? { items: [{ sn: '25C23A000004426-00', status: 1, brightness: 80 }] } : { value: [{ sn: '25C23A000004426', receivingCard: { monitor: [{ status: true, temperature: String(temp) }], alarm: [] } }] } }; } });
+  try {
+    resetDb(); await addUser('ana', 'admin'); await addUser('lucia', 'legal');
+    const a = await loginAs('ana'), pide = () => call('GET', 'telemetria', { cookie: a.cookie });
+    let r = await pide(); assert.equal(r.status, 200);
+    assert.equal(r.data.pantallas['ruiz-cortines-oriente'].brillo, 80);
+    assert.match(r.data.pantallas['ruiz-cortines-oriente'].procesador.detalle, /temp\. máx\. 57 °C/);
+    assert.equal(r.data.pantallas['ruiz-cortines-oriente'].telemetria.fuente, 'VNNOX');
+    temp = 61; t += 30000; r = await pide(); assert.match(r.data.pantallas['ruiz-cortines-oriente'].procesador.detalle, /57 °C/, 'dentro del minuto, la misma lectura');
+    t += 30000; r = await pide(); assert.match(r.data.pantallas['ruiz-cortines-oriente'].procesador.detalle, /61 °C/, 'al minuto, la lectura nueva');
+    assert.equal(n, 6);
+    assert.equal((await call('GET', 'telemetria', { cookie: (await loginAs('lucia')).cookie })).status, 403, 'legal no');
+  } finally {
+    Object.assign(vn._deps, d0); vn._reset();
+    for (const [k, v] of [['VNNOX_APP_KEY', prev.k], ['VNNOX_APP_SECRET', prev.s]]) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
 // ── Dashboard de venta (app externa) ──────────────────────────────
 test('dashboard de venta: VEO inicia sesión, sirve la página con regreso y sólo reenvía sus rutas (Admin/DG)', async () => {
   resetDb();
@@ -1639,9 +1662,10 @@ test('vnnox: arma brillo, player y procesador por pantalla con caché y sólo ru
     assert.equal(r[1].info.player.estado, 'Fuera de línea');
     assert.equal(r[1].info.procesador.estado, 'Alarma'); assert.match(r[1].info.procesador.detalle, /1 de 2 tarjetas receptoras con falla/);
     assert.equal(r[2].info.brillo, 50, 'pantalla sin VNNOX no cambia');
-    t += 4 * 60000; await vn.conTelemetria(cams); assert.equal(llamadas.length, 3, 'caché de 5 min');
-    t += 2 * 60000; falla = true; const r2 = await vn.conTelemetria(cams);
-    assert.equal(llamadas.length, 4); assert.equal(r2[0].info.brillo, 95, 'si VNNOX falla se usa la última lectura (< 1 h)');
+    t += 50000; await vn.conTelemetria(cams); assert.equal(llamadas.length, 3, 'caché de menos de un minuto');
+    t += 10000; await vn.conTelemetria(cams); assert.equal(llamadas.length, 6, 'al minuto se vuelve a leer');
+    t += 60000; falla = true; const r2 = await vn.conTelemetria(cams);
+    assert.equal(llamadas.length, 7); assert.equal(r2[0].info.brillo, 95, 'si VNNOX falla se usa la última lectura (< 1 h)');
     t += 60 * 60000; const r3 = await vn.conTelemetria(cams);
     assert.equal(r3[0].info.brillo, null, 'sin lectura vigente: «Por conectar», nunca el dato fijo');
     assert.equal(r3[0].info.player, null);
