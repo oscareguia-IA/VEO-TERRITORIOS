@@ -1652,6 +1652,29 @@ test('vnnox: arma brillo, player y procesador por pantalla con caché y sólo ru
   }
 });
 
+test('vnnox: pantalla sin tarjetas receptoras reportadas = «Sin datos de hardware», no «Sin Alarma»', () => {
+  const vn = require('../lib/vnnox.js'), { analizar } = require('../lib/estatus-portal.js');
+  // Forma real de Abraham Lincoln Poniente (21 dic 2026): en línea, status 1, sin tarjetas ni topología.
+  const datos = {
+    players: { rows: [{ sn: '26519A000006413', onlineStatus: 1 }, { sn: '26519A000006294', onlineStatus: 1 }] },
+    pantallas: { items: [{ sn: '26519A000006413-00', status: 1, brightness: 100 }, { sn: '26519A000006294-00', status: 1, brightness: 100 }] },
+    hardware: { value: [
+      { sn: '26519A000006413', receivingCard: { monitor: [], alarm: [], topology: { topologys: [] } }, masterControl: { alarm: [], basics: { reportTime: '2026-10-12 23:34:14' } } },
+      { sn: '26519A000006294', receivingCard: { monitor: [{ status: true, temperature: '57.0' }], alarm: [] } },
+    ] },
+  };
+  const r = vn.armar(datos, '2026-12-21T21:33:00Z');
+  assert.deepEqual(r['abraham-lincoln-poniente'].procesador, { estado: vn.SIN_HW, detalle: 'VNNOX no reporta tarjetas receptoras · último reporte de hardware: 12 oct 2026' });
+  assert.equal(r['abraham-lincoln-oriente'].procesador.estado, 'Sin Alarma');
+  // Una falla general sigue mandando sobre la falta de tarjetas.
+  datos.pantallas.items[0].status = 4;
+  assert.equal(vn.armar(datos, 'x')['abraham-lincoln-poniente'].procesador.estado, 'Falla');
+  // En el estatus del portal cuenta como «revisar» (amarillo), no como verde.
+  const camaras = require('../lib/hikconnect.js').cameraList().filter(c => c.id.startsWith('abraham'));
+  const p = analizar({ camaras, telemetria: r, pauta: null, predios: [], ahora: new Date('2026-12-21T21:33:00Z') }).unidades[0].pantallas.find(x => x.id === 'abraham-lincoln-poniente');
+  assert.equal(p.estado, 'amarillo'); assert.match(p.motivo, /sin datos de hardware/);
+});
+
 // ── Recorrido de mercado: PDF compartido MANUALMENTE con el equipo comercial ──
 // Texto tal como lo entrega pdf.js (renglones partidos, pie de página, lista del mapa sin conteos).
 const TEXTO_PDF = `Publicidad exterior | Ubicación de panorámicos
