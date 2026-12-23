@@ -548,7 +548,7 @@ async function handle(req,res){
  // Brillo, player y procesador de cada pantalla, para que la vista de Operación se actualice cada minuto sin recargar.
  if(key==='telemetria'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración, Supervisión y Técnico.',403);
   const cams=await vnnox.conTelemetria(hik.cameraList());
-  return {pantallas:Object.fromEntries(cams.map(c=>{const {brillo=null,player=null,procesador=null,telemetria=null,consumo=null}=c.info||{};return [c.id,{brillo,player,procesador,telemetria,consumo}]}))};
+  return {pantallas:Object.fromEntries(cams.map(c=>{const {brillo=null,player=null,procesador=null,tarjetas=null,temperatura=null,telemetria=null,consumo=null}=c.info||{};return [c.id,{brillo,player,procesador,tarjetas,temperatura,telemetria,consumo}]}))};
  }
  if(key==='pauta'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración, Supervisión y Técnico.',403);
   const p=await navori.pauta();if(!p)return {periodo:null,pantallas:{}};

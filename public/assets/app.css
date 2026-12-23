@@ -1853,3 +1853,7 @@ img.rs-missing{visibility:hidden}
 /* Pantalla completa: botón de la barra superior */
 .fs-toggle{flex:none}.fs-toggle[hidden]{display:none}.fs-toggle .fs-out,.fs-toggle[aria-pressed="true"] .fs-in{display:none}.fs-toggle[aria-pressed="true"] .fs-out{display:inline}
 @media(max-width:720px){.fs-toggle{width:38px;height:38px}}
+/* Telemetría: tarjetas receptoras y temperatura */
+.camx-f dd .camx-bad{color:#ff6399;font-weight:900}.camx-f dd .camx-warn{color:#ffd18d;font-weight:900}
+.camx-fallas{margin:0;padding:0 0 0 16px;width:100%;display:grid;gap:3px;color:#ff9dbb;font-size:11px;line-height:1.35}
+.camx-f.wide.camx-tarjetas dd,.camx-f.wide.camx-proc dd{display:flex}

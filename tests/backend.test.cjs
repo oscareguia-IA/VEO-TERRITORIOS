@@ -795,10 +795,11 @@ test('telemetría: la vista de Operación relee VNNOX cada minuto (Admin, Superv
     const a = await loginAs('ana'), pide = () => call('GET', 'telemetria', { cookie: a.cookie });
     let r = await pide(); assert.equal(r.status, 200);
     assert.equal(r.data.pantallas['ruiz-cortines-oriente'].brillo, 80);
-    assert.match(r.data.pantallas['ruiz-cortines-oriente'].procesador.detalle, /temp\. máx\. 57 °C/);
+    assert.equal(r.data.pantallas['ruiz-cortines-oriente'].temperatura.max, 57);
+    assert.deepEqual([r.data.pantallas['ruiz-cortines-oriente'].tarjetas.ok, r.data.pantallas['ruiz-cortines-oriente'].tarjetas.total], [1, 1], 'tarjetas y temperatura en sus propios campos');
     assert.equal(r.data.pantallas['ruiz-cortines-oriente'].telemetria.fuente, 'VNNOX');
-    temp = 61; t += 30000; r = await pide(); assert.match(r.data.pantallas['ruiz-cortines-oriente'].procesador.detalle, /57 °C/, 'dentro del minuto, la misma lectura');
-    t += 30000; r = await pide(); assert.match(r.data.pantallas['ruiz-cortines-oriente'].procesador.detalle, /61 °C/, 'al minuto, la lectura nueva');
+    temp = 61; t += 30000; r = await pide(); assert.equal(r.data.pantallas['ruiz-cortines-oriente'].temperatura.max, 57, 'dentro del minuto, la misma lectura');
+    t += 30000; r = await pide(); assert.equal(r.data.pantallas['ruiz-cortines-oriente'].temperatura.max, 61, 'al minuto, la lectura nueva');
     assert.equal(n, 6);
     assert.equal((await call('GET', 'telemetria', { cookie: (await loginAs('lucia')).cookie })).status, 403, 'legal no');
   } finally {
@@ -1656,11 +1657,14 @@ test('vnnox: arma brillo, player y procesador por pantalla con caché y sólo ru
     assert.ok(llamadas.every(l => /\/v2\/(player\/list|device-status-monitor\/(screen\/list|all))/.test(l.url)));
     assert.equal(r[0].info.brillo, 95); assert.deepEqual(r[0].info.consumo, { kw: 19 });
     assert.deepEqual(r[0].info.player, { estado: 'En Operación', detalle: 'En línea en VNNOX' });
-    assert.deepEqual(r[0].info.procesador, { estado: 'Sin Alarma', detalle: '2 tarjetas receptoras OK · temp. máx. 69 °C' });
+    assert.deepEqual(r[0].info.procesador, { estado: 'Sin Alarma' }, 'el número de tarjetas y la temperatura ya no van en el texto');
+    assert.deepEqual([r[0].info.tarjetas.ok, r[0].info.tarjetas.total, r[0].info.tarjetas.problemas], [2, 2, []]);
+    assert.deepEqual([r[0].info.temperatura.max, r[0].info.temperatura.min, r[0].info.temperatura.promedio, r[0].info.temperatura.alta], [69, 57, 63, false]);
     assert.equal(r[0].info.telemetria.fuente, 'VNNOX');
     assert.equal(r[1].info.brillo, null, 'brillo -1 = sin dato');
     assert.equal(r[1].info.player.estado, 'Fuera de línea');
-    assert.equal(r[1].info.procesador.estado, 'Alarma'); assert.match(r[1].info.procesador.detalle, /1 de 2 tarjetas receptoras con falla/);
+    assert.equal(r[1].info.procesador.estado, 'Alarma'); assert.match(r[1].info.procesador.detalle, /1 de 2 tarjetas receptoras con problema/);
+    assert.deepEqual([r[1].info.tarjetas.ok, r[1].info.tarjetas.problemas.length], [1, 1]);
     assert.equal(r[2].info.brillo, 50, 'pantalla sin VNNOX no cambia');
     t += 50000; await vn.conTelemetria(cams); assert.equal(llamadas.length, 3, 'caché de menos de un minuto');
     t += 10000; await vn.conTelemetria(cams); assert.equal(llamadas.length, 6, 'al minuto se vuelve a leer');
@@ -1674,6 +1678,37 @@ test('vnnox: arma brillo, player y procesador por pantalla con caché y sólo ru
     if (prev.k === undefined) delete process.env.VNNOX_APP_KEY; else process.env.VNNOX_APP_KEY = prev.k;
     if (prev.s === undefined) delete process.env.VNNOX_APP_SECRET; else process.env.VNNOX_APP_SECRET = prev.s;
   }
+});
+
+test('vnnox: tarjetas receptoras cruzadas con la topología: cuál falla, cuál no responde y dónde se corta el cable', () => {
+  const vn = require('../lib/vnnox.js'), { analizar } = require('../lib/estatus-portal.js');
+  // Pantalla de 3 columnas × 2 filas, como la real (cajas de 96 px): salida 1 = fila de abajo, salida 2 = fila de arriba.
+  const topo = [], monitor = [];
+  for (const [port, y] of [[0, 96], [1, 0]]) for (let i = 0; i < 3; i++) {
+    topo.push({ portIndex: port, connectIndex: i, physicalDataKey: `020003${String(port).padStart(2, '0')}05${i.toString(16).toUpperCase().padStart(2, '0')}`, x: i * 96, y, width: 96, height: 96 });
+    monitor.push({ position: `020003${String(port).padStart(2, '0')}05${String(i).padStart(2, '0')}`, status: true, temperature: String(40 + port * 10 + i), voltage: '4.0' });
+  }
+  const arma = mon => vn.armar({ players: { rows: [{ sn: '25C23A000004426', onlineStatus: 1 }] }, pantallas: { items: [{ sn: '25C23A000004426-00', status: 1, brightness: 80 }] },
+    hardware: { value: [{ sn: '25C23A000004426', receivingCard: { monitor: mon, alarm: [], topology: { topologys: topo } } }] } }, 'x')['ruiz-cortines-oriente'];
+  let r = arma(monitor);
+  assert.deepEqual(r.procesador, { estado: 'Sin Alarma' });
+  assert.deepEqual(r.tarjetas, { total: 6, ok: 6, conProblema: 0, salidas: [{ salida: 1, tarjetas: 3 }, { salida: 2, tarjetas: 3 }], problemas: [] });
+  assert.deepEqual(r.temperatura, { max: 52, min: 40, promedio: 46, alta: false, donde: 'Salida 2 · tarjeta 3 (fila 1, columna 3)' });
+  r = arma(monitor.map((c, i) => i === 1 ? { ...c, status: false } : c));
+  assert.equal(r.procesador.estado, 'Alarma'); assert.equal(r.procesador.detalle, '1 de 6 tarjetas receptoras con problema');
+  assert.deepEqual(r.tarjetas.problemas, ['Salida 1 · tarjeta 2 (fila 2, columna 2): reporta falla']); assert.equal(r.tarjetas.ok, 5);
+  r = arma(monitor.filter((c, i) => i !== 0));
+  assert.deepEqual(r.tarjetas.problemas, ['Salida 1 · tarjeta 1 (fila 2, columna 1): sin respuesta'], 'una sola que no responde se nombra');
+  r = arma(monitor.filter((c, i) => i < 4));
+  assert.deepEqual(r.tarjetas.problemas, ['Salida 2: no responden de la tarjeta 2 a la 3 (2) · revisar el cable entre la tarjeta 1 y la 2']); assert.equal(r.tarjetas.ok, 4);
+  r = arma(monitor.filter((c, i) => i < 3));
+  assert.deepEqual(r.tarjetas.problemas, ['Salida 2: ninguna de sus 3 tarjetas responde · revisar el cable de la salida 2 del procesador']);
+  r = arma(monitor.map(c => c.temperature === '52' ? { ...c, temperature: '74' } : c)); assert.equal(r.temperatura.alta, true, '70 °C o más = aviso');
+  // El portal recibe la temperatura y las tarjetas con problema sin leerlas del texto.
+  r = arma(monitor.map((c, i) => i === 1 ? { ...c, status: false } : c));
+  const cam = require('../lib/hikconnect.js').cameraList().filter(c => c.id === 'ruiz-cortines-oriente');
+  const p = analizar({ camaras: cam, telemetria: { 'ruiz-cortines-oriente': r }, pauta: null, predios: [], ahora: 0 }).unidades[0].pantallas[0];
+  assert.equal(p.estado, 'rojo'); assert.equal(p.temperatura, 52); assert.match(p.detalle, /Salida 1 · tarjeta 2 \(fila 2, columna 2\): reporta falla/);
 });
 
 test('vnnox: pantalla sin tarjetas receptoras reportadas = «Sin datos de hardware», no «Sin Alarma»', () => {
@@ -1856,7 +1891,7 @@ test('spaces: el CORS del bucket suma el segundo dominio de la app copiando la r
 // ── Estatus para el portal IA VantaMedia ──
 test('portal: semáforo de VEO por pantalla, sin datos de prueba y sin inventar estados', async () => {
   const { analizar } = require('../lib/estatus-portal.js'), camaras = require('../lib/hikconnect.js').cameraList();
-  const bien = (o = {}) => ({ brillo: 95, player: { estado: 'En Operación', detalle: 'En línea en VNNOX' }, procesador: { estado: 'Sin Alarma', detalle: '91 tarjetas receptoras OK · temp. máx. 57 °C' }, telemetria: { actualizado: '2026-12-20T19:47:00Z' }, ...o });
+  const bien = (o = {}) => ({ brillo: 95, player: { estado: 'En Operación', detalle: 'En línea en VNNOX' }, procesador: { estado: 'Sin Alarma' }, tarjetas: { total: 91, ok: 91, conProblema: 0, problemas: [] }, temperatura: { max: 57 }, telemetria: { actualizado: '2026-12-20T19:47:00Z' }, ...o });
   const tel = o => ({ ...Object.fromEntries(camaras.map(c => [c.id, bien()])), ...o }), A = 'abraham-lincoln-oriente';
   const x = (telemetria, mas = {}) => analizar({ camaras, telemetria, pauta: null, predios: null, ahora: 0, ...mas })?.unidades[0];
   let r = x(tel(), { predios: [{ alias: 'AV. RUIZ CORTINES 100' }, { alias: 'Otro sitio' }], pauta: { capacidad: 6480, pantallas: Object.fromEntries(camaras.map(c => [c.navori, { venta: [{ cliente: 'SECRETO', slots: 3240 }], filler: [] }])) } });
