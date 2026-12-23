@@ -675,7 +675,7 @@ test('cámaras: sólo Administrador y DG; flujo token → streamtoken → ezopen
     const a = await loginAs('ana');
     assert.equal(a.boot.data.cameras.length, 4);
     assert.ok(!JSON.stringify(a.boot.data.cameras).includes('GK977'), 'la lista no expone series de NVR');
-    assert.deepEqual(a.boot.data.cameras[0].info, { brillo: 95, player: { estado: 'En Operación' }, procesador: { estado: 'Sin Alarma' }, consumo: { kw: 19 } }, 'datos de prueba por pantalla');
+    assert.deepEqual(a.boot.data.cameras[0].info, { brillo: 95, player: { estado: 'En Operación' }, procesador: { estado: 'Sin Alarma' }, potencia: null }, 'datos de prueba por pantalla; la potencia sólo es real (sin lectura = null, nunca los 19 kW de prueba)');
     { const sv = await loginAs('sup'); assert.equal(sv.boot.data.cameras.length, 4, 'el Supervisor también ve las cámaras'); }
     { const tc = await loginAs('tec'); assert.equal(tc.boot.data.cameras.length, 4, 'el Técnico también ve las cámaras');
       assert.equal((await call('GET', 'camera/ruiz-cortines-oriente', { cookie: tc.cookie })).status, 200, 'el Técnico abre el video'); }
@@ -1709,6 +1709,40 @@ test('vnnox: tarjetas receptoras cruzadas con la topología: cuál falla, cuál 
   const cam = require('../lib/hikconnect.js').cameraList().filter(c => c.id === 'ruiz-cortines-oriente');
   const p = analizar({ camaras: cam, telemetria: { 'ruiz-cortines-oriente': r }, pauta: null, predios: [], ahora: 0 }).unidades[0].pantallas[0];
   assert.equal(p.estado, 'rojo'); assert.equal(p.temperatura, 52); assert.match(p.detalle, /Salida 1 · tarjeta 2 \(fila 2, columna 2\): reporta falla/);
+});
+
+test('potencia: Vanta Eléctrico, último intervalo de 15 min, la misma medición para las dos vistas de cada sitio', async () => {
+  const el = require('../lib/electrico.js'), hik = require('../lib/hikconnect.js'), { analizar } = require('../lib/estatus-portal.js'), d0 = { ...el._deps };
+  // 14:30 Monterrey = 20:30 UTC. Forma real de /api/datos (23 dic 2026).
+  const T = Date.parse('2026-12-23T20:30:00Z') / 1000;
+  const datos = { sitios: [
+    { serial: 'B14106D7', sn: 'B14-106D7', nombre: 'Ruiz Cortines', pantallas: ['RC_ORI', 'RC_PON'], resumen: { ultWh: 5652, ultT: T } },
+    { serial: 'B1410B53', sn: 'B14-10B53', nombre: 'Lincoln', pantallas: ['LIN_ORI', 'LIN_PON'], resumen: { ultWh: 5812, ultT: T } },
+    { serial: 'X', nombre: 'Sin datos', pantallas: ['OTRA'], resumen: { n: 0 } }] };
+  let t = (T + 1320) * 1000, n = 0, falla = false, urls = [];
+  Object.assign(el._deps, { now: () => t, fetch: async url => { n++; urls.push(url); return falla ? { ok: false, status: 500, json: async () => ({ error: 'x' }) } : { ok: true, status: 200, json: async () => datos }; } });
+  el._reset();
+  try {
+    const p = await el.potencia();
+    assert.match(urls[0], /^https:\/\/vanta-electrico\.vercel\.app\/api\/datos\?desde=\d+&hasta=\d+$/);
+    assert.deepEqual(p.RC_ORI, { kw: 22.61, inicio: '2026-12-23T20:30:00.000Z', fin: '2026-12-23T20:45:00.000Z', medidor: 'B14-106D7', sitio: 'Ruiz Cortines', pantallas: ['RC_ORI', 'RC_PON'], fuente: 'Vanta Eléctrico' });
+    assert.equal(p.RC_PON, p.RC_ORI, 'Ruiz Cortines: un solo medidor para las dos vistas');
+    assert.equal(p.LIN_ORI.kw, 23.25); assert.equal(p.LIN_PON, p.LIN_ORI, 'Lincoln: un solo medidor para las dos vistas'); assert.equal(p.OTRA, undefined);
+    const cams = await el.conPotencia(hik.cameraList().map(c => ({ ...c, info: { ...(c.info || {}), consumo: { kw: 19 } } })));
+    assert.deepEqual(cams.map(c => c.info.potencia.kw), [22.61, 22.61, 23.25, 23.25]);
+    assert.ok(cams.every(c => !('consumo' in c.info)), 'el consumo de prueba desaparece');
+    t += 30000; await el.potencia(); assert.equal(n, 1, 'dentro del minuto, la misma lectura');
+    t += 30000; falla = true; assert.equal((await el.potencia()).RC_ORI.kw, 22.61, 'si falla, la última lectura'); assert.equal(n, 2);
+    t += 60000; await el.potencia(); assert.equal(n, 2, 'tras un fallo espera 2 min');
+    t = (T + 900) * 1000 + 2 * 3600000 + 1; assert.equal((await el.potencia()).RC_ORI, undefined, 'una medición de más de 2 h ya no se muestra');
+    assert.deepEqual((await el.conPotencia(hik.cameraList(), null)).map(c => c.info.potencia), [null, null, null, null], 'sin lectura: null');
+    // Portal: consumoKw real y una línea por sitio, no por cara.
+    const tel = Object.fromEntries(hik.cameraList().map(c => [c.id, { brillo: 90, player: { estado: 'En Operación' }, procesador: { estado: 'Sin Alarma' } }]));
+    const u = analizar({ camaras: hik.cameraList(), telemetria: tel, pauta: null, predios: null, potencia: p, ahora: 0 }).unidades[0];
+    assert.deepEqual(u.pantallas.map(x => x.consumoKw), [22.61, 22.61, 23.25, 23.25]);
+    assert.deepEqual(u.pantallas[0].potencia.compartidaCon, ['RC_PON']);
+    assert.match(u.resumen, /Potencia promedio: Ruiz Cortines 22\.61 kW y Abraham Lincoln 23\.25 kW \(de 2:30 p\.?\s?m\.? a 2:45 p\.?\s?m\.?; un medidor por sitio\)\./);
+  } finally { Object.assign(el._deps, d0); el._reset(); }
 });
 
 test('vnnox: pantalla sin tarjetas receptoras reportadas = «Sin datos de hardware», no «Sin Alarma»', () => {

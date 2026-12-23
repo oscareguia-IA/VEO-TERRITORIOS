@@ -46,12 +46,14 @@ const navori=require('../lib/navori.js');
 const ventadash=require('../lib/ventadash.js');
 const agente=require('../lib/agente.js');
 const vnnox=require('../lib/vnnox.js');
+const electrico=require('../lib/electrico.js');
 const {esPortal}=require('../lib/agente-portal.js');
 const estatusPortal=require('../lib/estatus-portal.js');
 const crmPortal=require('../lib/crm-portal.js');
 // Lista de cámaras con la pauta de Navori (VENTA y FILLER) de su pantalla. Si Navori falla, las cámaras siguen.
-// Brillo, player y procesador vienen de VNNOX (lib/vnnox.js) y se piden en paralelo con Navori.
-async function camerasConPauta(){let p=null;const [cams]=await Promise.all([vnnox.conTelemetria(hik.cameraList()),navori.pauta().then(x=>{p=x}).catch(e=>console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120)))]);
+// Brillo, player y procesador vienen de VNNOX (lib/vnnox.js); la potencia, de Vanta Eléctrico (lib/electrico.js). Todo en paralelo con Navori.
+async function conDatosPantalla(cams){const [c,p]=await Promise.all([vnnox.conTelemetria(cams),electrico.potencia()]);return electrico.conPotencia(c,p)}
+async function camerasConPauta(){let p=null;const [cams]=await Promise.all([conDatosPantalla(hik.cameraList()),navori.pauta().then(x=>{p=x}).catch(e=>console.error('Navori pauta',e.code||'',String(e.message||'').slice(0,120)))]);
  if(!p)return cams;
  return cams.map(c=>{const s=p.pantallas[c.navori];return {...c,info:{...(c.info||{}),pauta:{periodo:p.periodo,capacidad:p.capacidad,venta:s?.venta||[],filler:s?.filler||[]}}}})}
 async function rest(table,{query={},method='GET',data,returning=true}={}){
@@ -333,10 +335,10 @@ async function handle(req,res){
  if(key==='agente/portal'&&method==='GET'){ensure(await esPortal(req),'No autorizado.',401);
   const opcional=(p,que)=>p.catch(e=>{console.error('VEO portal',que,String(e.message||'').slice(0,120));return null});
   // Dos unidades: las pantallas en operación («veo») y la expansión, el CRM de predios («expansion»). Si una no se puede leer, va la otra.
-  const ahora=Date.now(),[telemetria,pauta,predios,crm]=await Promise.all([opcional(vnnox.telemetria(),'telemetría'),opcional(navori.pauta(),'pauta'),
+  const ahora=Date.now(),[telemetria,pauta,predios,crm,potencia]=await Promise.all([opcional(vnnox.telemetria(),'telemetría'),opcional(navori.pauta(),'pauta'),
    opcional(ensurePrediosExtra().then(()=>list('veo_predios',{active:'eq.true',phase:'eq.EN_OPERACION'})).then(ps=>ps.filter(p=>!p.cancelled&&!p.on_hold)),'predios'),
-   pgrest.enabled()?opcional(crmPortal.leer(pgrest,ahora),'CRM'):null]);
-  const r=telemetria?estatusPortal.analizar({camaras:hik.cameraList(),telemetria,pauta,predios,ahora}):null;
+   pgrest.enabled()?opcional(crmPortal.leer(pgrest,ahora),'CRM'):null,opcional(electrico.potencia(),'potencia')]);
+  const r=telemetria?estatusPortal.analizar({camaras:hik.cameraList(),telemetria,pauta,predios,potencia,ahora}):null;
   ensure(r||crm,'Sin lectura vigente de las pantallas ni del CRM.',503);
   return {generado:new Date(ahora).toISOString(),...(r&&{reglas:r.reglas,consumo:r.consumo}),unidades:[...(r?r.unidades:[]),...(crm?[crm]:[])]};}
  // Página de impresión del reporte ejecutivo: datos ya incrustados + reporte.js; la abre el navegador headless (lib/reporte-pdf.js)
@@ -545,10 +547,10 @@ async function handle(req,res){
  // Reporte ejecutivo (presentación para dirección): sólo administración, supervisión y legal.
  // Sin datos de contacto del propietario; incluye fotos, calificación, avance y último comentario.
  // Pauta de Navori del día en curso por pantalla (la vista de cámaras la consulta cada minuto).
- // Brillo, player y procesador de cada pantalla, para que la vista de Operación se actualice cada minuto sin recargar.
+ // Brillo, player, procesador, tarjetas, temperatura y potencia de cada pantalla, para que la vista de Operación se actualice cada minuto sin recargar.
  if(key==='telemetria'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración, Supervisión y Técnico.',403);
-  const cams=await vnnox.conTelemetria(hik.cameraList());
-  return {pantallas:Object.fromEntries(cams.map(c=>{const {brillo=null,player=null,procesador=null,tarjetas=null,temperatura=null,telemetria=null,consumo=null}=c.info||{};return [c.id,{brillo,player,procesador,tarjetas,temperatura,telemetria,consumo}]}))};
+  const cams=await conDatosPantalla(hik.cameraList());
+  return {pantallas:Object.fromEntries(cams.map(c=>{const {brillo=null,player=null,procesador=null,tarjetas=null,temperatura=null,telemetria=null,potencia=null}=c.info||{};return [c.id,{brillo,player,procesador,tarjetas,temperatura,telemetria,potencia}]}))};
  }
  if(key==='pauta'&&method==='GET'){ensure(canOperacion(me),'Disponible sólo para Administración, Supervisión y Técnico.',403);
   const p=await navori.pauta();if(!p)return {periodo:null,pantallas:{}};

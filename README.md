@@ -29,6 +29,7 @@ Ver `.env.example`:
 | `VEO_AGENTE_PARA` | Agente de monitoreo (respaldo): destinatarios separados por coma; sólo se usa si falla la lista administrada desde la app |
 | `VEO_AGENTE_ESPERA_HOY_MIN` | Agente de monitoreo (opcional, 15 por omisión): minutos después de las 8:00 que el agente vuelve a revisar una lectura incompleta antes de retener el correo y avisar al administrador |
 | `VEO_AGENTE_PUNTOS` | Agente de monitoreo (opcional): `0` quita del envío diario el resumen nuevo de «Puntos de atención» (por omisión va incluido) |
+| `VANTA_ELECTRICO_URL` | Opcional (por omisión `https://vanta-electrico.vercel.app`): de ahí sale la **Potencia promedio (kW)** de cada pantalla (`lib/electrico.js`): el último intervalo de 15 min de su medidor Eyedro (Wh × 0.004). Un medidor por sitio: las dos vistas de Ruiz Cortines comparten la misma medición, igual que las dos de Abraham Lincoln (se asocian por los códigos de Navori RC_ORI/RC_PON y LIN_ORI/LIN_PON que guarda cada sitio en Vanta Eléctrico). Sin llaves: `GET /api/datos` es público. |
 
 ### Agente de monitoreo (resumen diario por correo)
 
