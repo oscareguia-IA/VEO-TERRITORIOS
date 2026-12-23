@@ -19,6 +19,43 @@
  // El inicio pudo dibujarse antes de que cargara este archivo: avisar para que se actualice.
  document.dispatchEvent(new Event('veo-install-ready'));
 
+ // ── Pantalla completa (sin la barra de direcciones del navegador) ──
+ // Los navegadores sólo la permiten a partir de un gesto del usuario: se entra con el primer clic, toque o tecla.
+ // Instalada no hace falta (ya abre sin barra). En iPhone/iPad se usa «Agregar a inicio»: Safari no la ofrece
+ // en iPhone, y en iPad interrumpe al escribir.
+ (function(){
+  const root=document.documentElement,pedir=root.requestFullscreen||root.webkitRequestFullscreen;
+  if(!pedir||isIOS||standalone())return;
+  const actual=()=>document.fullscreenElement||document.webkitFullscreenElement||null;
+  const boton=document.querySelector('[data-fs-toggle]');
+  let armada=true,fallos=0,sistema=0;
+  // El navegador sale solo al abrir un archivo, otra pestaña o una confirmación: no cuenta como salida del usuario.
+  const delSistema=()=>{sistema=Date.now()+3000};
+  const entrar=()=>{try{return Promise.resolve(pedir.call(root,{navigationUI:'hide'})).catch(()=>{if(++fallos>=3)armada=false})}catch(_){armada=false}};
+  const salir=()=>{const f=document.exitFullscreen||document.webkitExitFullscreen;try{Promise.resolve(f.call(document)).catch(()=>{})}catch(_){}};
+  for(const n of ['confirm','alert','prompt']){const o=window[n];if(typeof o==='function')window[n]=function(...a){delSistema();try{return o.apply(window,a)}finally{delSistema()}}}
+  // Acciones que necesitan el gesto para ellas mismas: se deja la pantalla completa para el siguiente toque.
+  const RESERVADO='a[target="_blank"],a[download],input[type="file"],[data-file-drop],[data-cam-full],[data-action="install-app"],[data-action="rec-pdf"],[data-action="preview-doc"],[data-action="export-local-backup"]';
+  window.addEventListener('click',e=>{
+   const t=e.target;if(!t?.closest)return;
+   if(t.closest('[data-fs-toggle]')){if(actual()){armada=false;salir()}else entrar();return}
+   if(t.closest(RESERVADO)){delSistema();return}
+   if(e.isTrusted&&armada&&!actual())entrar();
+  },true);
+  window.addEventListener('keydown',e=>{
+   if(!e.isTrusted||!armada||actual()||e.ctrlKey||e.metaKey||e.altKey||!(e.key?.length===1||e.key==='Enter'))return;
+   if(e.target.closest?.(RESERVADO))return;
+   entrar();
+  },true);
+  const cambio=()=>{
+   const on=!!actual();
+   armada=on?false:(document.hidden||Date.now()<sistema);
+   if(boton){boton.setAttribute('aria-pressed',String(on));boton.title=on?'Salir de pantalla completa':'Pantalla completa';boton.setAttribute('aria-label',boton.title)}
+  };
+  document.addEventListener('fullscreenchange',cambio);document.addEventListener('webkitfullscreenchange',cambio);
+  if(boton)boton.hidden=false;
+ })();
+
  // ── Auto-actualización ──────────────────────────────────────────
  // Detecta un despliegue nuevo (cambia el ?v= de crm.js en index.html) y actualiza sin que el usuario
  // tenga que limpiar el caché: recarga sola si la pestaña está en segundo plano, o muestra un aviso para

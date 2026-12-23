@@ -246,7 +246,7 @@ async function present(data,opts){
   const slides=[...stage.querySelectorAll('.rep-slide')];let i=0;
   const size=()=>{const k=Math.min(innerWidth/1280,innerHeight/720);slides.forEach(s=>{s.style.transform=`translate(-50%,-50%) scale(${k})`})};
   const show=n=>{i=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,j)=>s.classList.toggle('is-on',j===i));ov.querySelector('.rep-count').textContent=`${i+1} / ${slides.length}`};
-  const close=()=>{document.removeEventListener('keydown',key);removeEventListener('resize',size);if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});ov.remove()};
+  const close=()=>{document.removeEventListener('keydown',key);removeEventListener('resize',size);if(document.fullscreenElement===ov)document.exitFullscreen?.().catch(()=>{});ov.remove()};
   const key=e=>{if(['ArrowRight','PageDown',' ','Enter'].includes(e.key)){e.preventDefault();show(i+1)}else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();show(i-1)}else if(e.key==='Escape')close()};
   ov.addEventListener('click',e=>{const b=e.target.closest('[data-rp]');if(b){e.stopPropagation();b.dataset.rp==='prev'?show(i-1):b.dataset.rp==='next'?show(i+1):close();return}if(e.target.closest('.rep-stage'))show(e.clientX<innerWidth/3?i-1:i+1)});
   let x0=null;ov.addEventListener('touchstart',e=>{x0=e.touches[0].clientX},{passive:true});ov.addEventListener('touchend',e=>{if(x0==null)return;const dx=e.changedTouches[0].clientX-x0;if(Math.abs(dx)>40)show(dx<0?i+1:i-1);x0=null},{passive:true});
