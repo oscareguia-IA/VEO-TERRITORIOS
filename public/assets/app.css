@@ -1857,3 +1857,14 @@ img.rs-missing{visibility:hidden}
 .camx-f dd .camx-bad{color:#ff6399;font-weight:900}.camx-f dd .camx-warn{color:#ffd18d;font-weight:900}
 .camx-fallas{margin:0;padding:0 0 0 16px;width:100%;display:grid;gap:3px;color:#ff9dbb;font-size:11px;line-height:1.35}
 .camx-f.wide.camx-tarjetas dd,.camx-f.wide.camx-proc dd{display:flex}
+/* Marca VEO CRM: «CRM» debajo del logo, en letra de pincel (Pacifico, la más cercana al trazo del logo) y en su coral,
+   igual que el logo de VEO Monitoreo. El tamaño de la letra va en proporción al ancho del logo (≈ 0.19). */
+.veo-marca{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1}
+.veo-sub{display:block;font-family:"Pacifico",cursive;font-weight:400;font-style:normal;color:#FF4254;line-height:1;letter-spacing:.02em;white-space:nowrap;text-transform:none}
+.brand .veo-sub{font-size:19px;margin:2px 0 0 4px}
+.header-home-logo{height:auto;min-height:45px}
+.header-home-logo .veo-marca img{width:58px;max-height:none;height:auto}
+.header-home-logo .veo-sub{font-size:11px;margin:1px 0 0 2px}
+.auth-card .logo-anim .veo-sub{font-size:28px;margin:4px 0 0 6px;text-align:left}
+@media(max-width:720px){.header-home-logo .veo-marca img{width:48px}.header-home-logo .veo-sub{font-size:9.5px}}
+
